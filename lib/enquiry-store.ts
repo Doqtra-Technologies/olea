@@ -1,4 +1,5 @@
 import type { Outcome, Provider } from "./enquiry-email";
+import { enquiryFault } from "./enquiry-fault";
 import { getSupabaseAdmin } from "./supabase-admin";
 
 export type EnquiryInput = {
@@ -97,6 +98,10 @@ async function readBySubmissionId(submissionId: string, correlationId: string): 
 }
 
 export async function saveEnquiry(enquiry: EnquiryInput, submissionId: string, correlationId: string): Promise<SaveResult> {
+  if (enquiryFault() === "db_fail") {
+    log(true, { op: "save", outcome: "error", reason: "fault_db_fail", correlationId });
+    return { status: "error" };
+  }
   try {
     getSupabaseAdmin();
   } catch {
@@ -175,6 +180,10 @@ export async function claimSend(id: string, correlationId: string): Promise<Clai
 // once it is over 5 minutes old.
 export async function markNotification(id: string, outcome: Outcome, provider: Provider, correlationId: string): Promise<boolean> {
   const notificationStatus = statusFor[outcome];
+  if (enquiryFault() === "mark_fail") {
+    log(true, { op: "mark", outcome: "error", reason: "fault_mark_fail", notificationStatus, correlationId });
+    return false;
+  }
   const result = await withDeadline(deadlinesMs.mark, (signal) =>
     getSupabaseAdmin()
       .from(table)

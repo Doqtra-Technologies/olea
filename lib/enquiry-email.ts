@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { enquiryFault, type EnquiryFault } from "./enquiry-fault";
 
 type Email = { subject: string; replyTo: string; text: string };
 export type Outcome = "accepted" | "rejected" | "unknown" | "unavailable";
@@ -10,9 +11,9 @@ const recipient = "booking@oleasocial.co.uk";
 const formUrl = "https://www.oleasocial.co.uk/private-dining";
 const timeoutMs = 8_000;
 
-function record(provider: Provider, outcome: Outcome, correlationId: string, status?: number) {
+function record(provider: Provider, outcome: Outcome, correlationId: string, status?: number, fault?: EnquiryFault) {
   // Never log response bodies or exception messages: they can contain customer data or credentials.
-  console.info(JSON.stringify({ event: "enquiry_email", provider, outcome, correlationId, status }));
+  console.info(JSON.stringify({ event: "enquiry_email", provider, outcome, correlationId, status, fault }));
   return outcome;
 }
 
@@ -64,26 +65,36 @@ async function attempt(
 }
 
 export async function sendEnquiryEmail(email: Email, correlationId: string = randomUUID()): Promise<EmailResult> {
+  const fault = enquiryFault();
   // Activation is an operator attestation; FormSubmit exposes no documented activation-check API.
   const formsubmitReady = process.env.FORMSUBMIT_PRIMARY_ENABLED === "true" &&
     process.env.FORMSUBMIT_ACTIVATION_CONFIRMED === "true" &&
     process.env.FORMSUBMIT_ALLOW_NO_CAPTCHA === "true";
-  const primary = formsubmitReady
-    ? await attempt("formsubmit", `https://formsubmit.co/ajax/${recipient}`, {}, {
-        name: "Olea Social group booking enquiry",
-        email: email.replyTo,
-        _replyto: email.replyTo,
-        _subject: email.subject,
-        message: email.text,
-        _url: formUrl,
-        // Server-to-server requests cannot complete an interactive challenge.
-        // Explicit opt-in above; route validation, honeypot and rate limit run first.
-        _captcha: "false",
-      }, correlationId)
-    : record("formsubmit", "unavailable", correlationId);
+  let primary: Outcome;
+  if (fault === "formsubmit_reject" || fault === "formsubmit_timeout") {
+    // Staging fault injection: the outcome is simulated and FormSubmit is never contacted.
+    primary = record("formsubmit", fault === "formsubmit_reject" ? "rejected" : "unknown", correlationId, undefined, fault);
+  } else {
+    primary = formsubmitReady
+      ? await attempt("formsubmit", `https://formsubmit.co/ajax/${recipient}`, {}, {
+          name: "Olea Social group booking enquiry",
+          email: email.replyTo,
+          _replyto: email.replyTo,
+          _subject: email.subject,
+          message: email.text,
+          _url: formUrl,
+          // Server-to-server requests cannot complete an interactive challenge.
+          // Explicit opt-in above; route validation, honeypot and rate limit run first.
+          _captcha: "false",
+        }, correlationId)
+      : record("formsubmit", "unavailable", correlationId);
+  }
 
   if (primary === "accepted" || primary === "unknown") return { outcome: primary, provider: "formsubmit" };
 
+  if (fault === "resend_fail") {
+    return { outcome: record("resend", "rejected", correlationId, undefined, fault), provider: "resend" };
+  }
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) return { outcome: record("resend", "unavailable", correlationId), provider: "resend" };
   const outcome = await attempt("resend", "https://api.resend.com/emails", { Authorization: `Bearer ${apiKey}` }, {

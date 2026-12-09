@@ -566,6 +566,83 @@ for (const submissionId of ["not-a-uuid", 12345, null, "6ba7b810-9dad-11d1-80b4-
   });
 }
 
+// Fault injection (ENQUIRY_FAULT) for local and staging checks. A simulated failure contacts no provider or database.
+
+test("ENQUIRY_FAULT=formsubmit_reject skips FormSubmit and falls back to Resend", async (t) => {
+  process.env.ENQUIRY_FAULT = "formsubmit_reject";
+  providers(t, json({ id: "resend-id" }));
+  assert.equal((await POST(request())).status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.resend.com/emails");
+  assert.equal(onlyRow().notification_status, "sent");
+  assert.equal(onlyRow().notification_provider, "resend");
+  assert.equal(logs.find((entry) => entry.event === "enquiry_email").fault, "formsubmit_reject");
+});
+
+test("ENQUIRY_FAULT=formsubmit_timeout is unconfirmed and sends nothing else", async () => {
+  process.env.ENQUIRY_FAULT = "formsubmit_timeout";
+  assert.equal((await POST(request())).status, 200);
+  assert.equal(calls.length, 0);
+  assert.equal(onlyRow().notification_status, "unconfirmed");
+  assert.equal(onlyRow().notification_provider, "formsubmit");
+});
+
+test("ENQUIRY_FAULT=resend_fail with FormSubmit off records a failed email", async () => {
+  process.env.ENQUIRY_FAULT = "resend_fail";
+  for (const name of formsubmitFlags) process.env[name] = "false";
+  assert.equal((await POST(request())).status, 200);
+  assert.equal(calls.length, 0);
+  assert.equal(onlyRow().notification_status, "failed");
+  assert.equal(onlyRow().notification_provider, "resend");
+});
+
+for (const vercelEnv of [undefined, "preview", "development"]) {
+  test(`ENQUIRY_FAULT=db_fail answers 503 with no database call or email (VERCEL_ENV=${vercelEnv ?? "unset"})`, async () => {
+    process.env.ENQUIRY_FAULT = "db_fail";
+    if (vercelEnv) process.env.VERCEL_ENV = vercelEnv;
+    const result = await POST(request());
+    assert.equal(result.status, 503);
+    assert.equal((await result.json()).code, "ENQUIRY_NOT_SAVED");
+    assert.deepEqual(db.calls, []);
+    assert.equal(calls.length, 0);
+  });
+}
+
+test("ENQUIRY_FAULT=mark_fail answers 200 and leaves the row pending", async (t) => {
+  process.env.ENQUIRY_FAULT = "mark_fail";
+  providers(t, json({ success: true }));
+  assert.equal((await POST(request())).status, 200);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(db.calls, ["insert", "claim"]);
+  assert.equal(onlyRow().notification_status, "pending");
+  assert.ok(onlyRow().send_claimed_at);
+});
+
+for (const fault of ["formsubmit_reject", "formsubmit_timeout", "resend_fail", "db_fail", "mark_fail"]) {
+  test(`ENQUIRY_FAULT=${fault} has no effect when VERCEL_ENV is production`, async (t) => {
+    process.env.ENQUIRY_FAULT = fault;
+    process.env.VERCEL_ENV = "production";
+    // resend_fail only matters when Resend is used, so FormSubmit is off for that case.
+    const viaResend = fault === "resend_fail";
+    if (viaResend) for (const name of formsubmitFlags) process.env[name] = "false";
+    providers(t, json(viaResend ? { id: "resend-id" } : { success: true }));
+    assert.equal((await POST(request())).status, 200);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, viaResend ? "https://api.resend.com/emails" : "https://formsubmit.co/ajax/booking@oleasocial.co.uk");
+    assert.deepEqual(db.calls, ["insert", "claim", "mark"]);
+    assert.equal(onlyRow().notification_status, "sent");
+    assert.ok(logs.every((entry) => !entry.fault && !String(entry.reason).startsWith("fault_")));
+  });
+}
+
+test("an unknown ENQUIRY_FAULT value is ignored", async (t) => {
+  process.env.ENQUIRY_FAULT = "everything";
+  providers(t, json({ success: true }));
+  assert.equal((await POST(request())).status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(onlyRow().notification_status, "sent");
+});
+
 // Server-only configuration.
 
 test("the Supabase client is created on first use with the secret key and no session handling", () => {
