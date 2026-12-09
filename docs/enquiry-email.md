@@ -13,6 +13,12 @@ same fixed recipient. Until FormSubmit is enabled, Resend continues handling enq
 Both providers receive every validated enquiry field and customer Reply-To.
 Arbitrary client control fields never reach providers.
 
+**Storage first:** every valid enquiry is now saved to Supabase *before* any email is
+attempted, and the result below is recorded on the stored row (`notification_status`).
+Once the enquiry is saved the customer always sees the thank-you page, whatever the email
+result. See [enquiry-storage.md](enquiry-storage.md) for the flow, duplicates and the
+"Needs attention" query.
+
 ## Routing and duplicate-send tradeoff
 
 | FormSubmit outcome | Action |
@@ -28,17 +34,21 @@ has an eight-second deadline, covering headers and body reads. The route declare
 
 A provider may accept an email before timing out or returning 5xx. We avoid an
 automatic second send on uncertain outcomes, sacrificing fallback availability in
-those cases to reduce duplicates. There are no automatic retries. Customers are
-asked to call before resubmitting an uncertain enquiry. Manual retries and provider
-behavior can still duplicate mail: this is not an exactly-once delivery system.
-There is no durable queue or shared deduplication store. Activation-related
+those cases to reduce duplicates. There are no automatic retries. An uncertain send
+is recorded as `unconfirmed` on the stored enquiry for the team to check; it is never
+re-sent, and the customer is not asked to resubmit. Enquiries are stored durably and
+deduplicated by the form's `submissionId`, and one request claims each send, but
+provider behavior can still duplicate mail: this is not an exactly-once delivery system.
+Activation-related
 submissions may be retained by FormSubmit, creating another potential duplicate
 if the form is activated later after Resend already accepted a fallback.
 
-Provider acceptance is not confirmed inbox delivery. Acceptance by either service
-uses the existing thank-you redirect and one-time conversion event. Errors retain
-the customer's form values and show the restaurant telephone link. Existing
-honeypot submissions retain their deliberate fake-success behavior without sending.
+Provider acceptance is not confirmed inbox delivery. The thank-you redirect and
+one-time conversion event follow a successful save, whatever the email result. A
+failed save (`503 ENQUIRY_NOT_SAVED`) or a lost connection retains the customer's form
+values and shows the restaurant telephone link; a retry reuses the same submission ID,
+so it cannot store or send the enquiry twice. Existing honeypot submissions retain
+their deliberate fake-success behavior without storing or sending.
 
 ## Configuration and activation
 

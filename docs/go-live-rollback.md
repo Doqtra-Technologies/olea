@@ -20,6 +20,8 @@ No secret values live in this file. Secrets: `wordpress/deploy/.env.deploy` (ser
 | `WORDPRESS_URL` | lib/content.ts, next.config.ts (image remotePatterns) | `https://cms.oleasocial.co.uk` |
 | `REVALIDATE_SECRET` | app/api/revalidate | `OLEA_REVALIDATE_SECRET` in `wordpress/.env` (same as wp-config.php on the server) |
 | `RESEND_API_KEY` | app/api/private-dining-enquiry | Resend key for the verified domain `mail.oleasocial.co.uk`. Mail goes from `bookings@mail.oleasocial.co.uk` to `booking@oleasocial.co.uk`, reply-to the enquirer |
+| `SUPABASE_URL` | lib/supabase-admin.ts (enquiry storage) | Production: the production Supabase project (London). Preview: the `olea-staging` project. Never the same project for both |
+| `SUPABASE_SECRET_KEY` | lib/supabase-admin.ts | The secret key (`sb_secret_…`) of the project in `SUPABASE_URL`. Server-only, never `NEXT_PUBLIC_`. Without it every enquiry fails to save: see docs/enquiry-storage.md |
 
 ## Deploying
 

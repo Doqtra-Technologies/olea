@@ -91,10 +91,16 @@ Without that rule, run `wordpress/refresh.sh` after editing to make the site rel
 
 Without the revalidate settings, content still refreshes on its own within an hour.
 
-## Group booking email
+## Group booking enquiries
 
-FormSubmit is primary once activated and enabled; Resend is the fallback.
-Until FormSubmit is enabled, Resend continues handling enquiries.
-See [email setup and failure handling](docs/enquiry-email.md) for activation,
-environment variables, duplicate-send tradeoffs and verification. Run the mocked
-email and form regression checks with `npm test`.
+Every valid enquiry from the private dining form is saved to Supabase first, then emailed to the
+team. FormSubmit is the primary email provider once activated and enabled, and Resend is the
+fallback. Until FormSubmit is enabled, Resend handles the email. The email result is recorded on
+the stored enquiry, and failed or uncertain emails are flagged there only: there are no alerts.
+
+- [Storage, duplicates, the "Needs attention" query and the staging checklist](docs/enquiry-storage.md)
+  (needs `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; migrations in `supabase/migrations/`)
+- [Email providers: setup, activation and failure handling](docs/enquiry-email.md)
+- [Proposed staff dashboard](docs/admin-dashboard-proposal.md)
+
+Run the mocked storage, email and form checks with `npm test` (no network or database needed).
