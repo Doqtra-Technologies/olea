@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ENQUIRY_FIRST_NAME, ENQUIRY_SENT_FLAG } from "@/components/private-dining-thank-you";
 
 type PrivateDiningEnquiryFormProps = {
@@ -28,11 +28,25 @@ const inputStyles =
 
 const labelStyles = "block font-mono text-xs text-white/85";
 
+// A UUID v4 per form fill. Retries resend it, so the server stores and emails the enquiry only once.
+// randomUUID needs a secure context and a recent browser; getRandomValues covers the rest. Without
+// either the request goes without one and the server makes its own.
+function createSubmissionId(): string | undefined {
+  const browserCrypto = globalThis.crypto;
+  if (typeof browserCrypto?.randomUUID === "function") return browserCrypto.randomUUID();
+  if (typeof browserCrypto?.getRandomValues !== "function") return undefined;
+  const bytes = browserCrypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProps) {
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
-  const [deliveryUnconfirmed, setDeliveryUnconfirmed] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const submissionId = useRef<string | undefined>(undefined);
   const router = useRouter();
 
   const phoneLink = (
@@ -47,24 +61,29 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
 
     // Read the values before the fieldset is disabled; disabled fields are left out of FormData.
     const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+    submissionId.current ??= createSubmissionId();
     setStatus("sending");
     setFieldErrors({});
-    setDeliveryUnconfirmed(false);
 
     try {
       const response = await fetch("/api/private-dining-enquiry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, submissionId: submissionId.current }),
       });
 
       if (!response.ok) {
-        const result: { fieldErrors?: FieldErrors; code?: string } = await response.json().catch(() => ({}));
-        if (response.status === 400) setFieldErrors(result.fieldErrors ?? {});
-        setDeliveryUnconfirmed(result.code === "DELIVERY_UNCONFIRMED");
+        // Includes 503 ENQUIRY_NOT_SAVED. The values stay in the form and a retry reuses the same submission ID.
+        if (response.status === 400) {
+          const result: { fieldErrors?: FieldErrors } = await response.json().catch(() => ({}));
+          setFieldErrors(result.fieldErrors ?? {});
+        }
         setStatus("error");
         return;
       }
+
+      // Saved. A later enquiry from this form is a new submission.
+      submissionId.current = undefined;
 
       // Hand the first name over in sessionStorage, never the URL, so no personal data reaches analytics.
       try {
@@ -76,8 +95,8 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
       // Status stays "sending" so the form remains locked while the thank-you page loads.
       router.push("/private-dining/thank-you");
     } catch {
-      // The server may have accepted the enquiry before the connection was lost.
-      setDeliveryUnconfirmed(true);
+      // The server may have saved the enquiry before the connection was lost. Retrying is safe:
+      // the same submission ID means it can't be stored or emailed twice.
       setStatus("error");
     }
   }
@@ -253,10 +272,7 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
               role="alert"
               className="mb-6 border-l-4 border-terracotta bg-cream px-5 py-4 text-sm leading-relaxed text-terracotta-deep"
             >
-              {deliveryUnconfirmed
-                ? "We couldn’t confirm whether your enquiry was sent. Please call us before resubmitting on "
-                : "Sorry, your enquiry couldn’t be sent. Please try again, or call us on "}
-              {phoneLink}.
+              Sorry, your enquiry couldn&apos;t be sent. Please try again, or call us on {phoneLink}.
             </p>
           ) : null}
           <button

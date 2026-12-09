@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 type Email = { subject: string; replyTo: string; text: string };
-type Outcome = "accepted" | "rejected" | "unknown" | "unavailable";
-type Provider = "resend" | "formsubmit";
+export type Outcome = "accepted" | "rejected" | "unknown" | "unavailable";
+export type Provider = "resend" | "formsubmit";
+// The provider whose attempt produced the final outcome.
+export type EmailResult = { outcome: Outcome; provider: Provider };
 
 const recipient = "booking@oleasocial.co.uk";
 const formUrl = "https://www.oleasocial.co.uk/private-dining";
@@ -61,8 +63,7 @@ async function attempt(
   }
 }
 
-export async function sendEnquiryEmail(email: Email): Promise<Outcome> {
-  const correlationId = randomUUID();
+export async function sendEnquiryEmail(email: Email, correlationId: string = randomUUID()): Promise<EmailResult> {
   // Activation is an operator attestation; FormSubmit exposes no documented activation-check API.
   const formsubmitReady = process.env.FORMSUBMIT_PRIMARY_ENABLED === "true" &&
     process.env.FORMSUBMIT_ACTIVATION_CONFIRMED === "true" &&
@@ -81,15 +82,16 @@ export async function sendEnquiryEmail(email: Email): Promise<Outcome> {
       }, correlationId)
     : record("formsubmit", "unavailable", correlationId);
 
-  if (primary === "accepted" || primary === "unknown") return primary;
+  if (primary === "accepted" || primary === "unknown") return { outcome: primary, provider: "formsubmit" };
 
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey) return record("resend", "unavailable", correlationId);
-  return attempt("resend", "https://api.resend.com/emails", { Authorization: `Bearer ${apiKey}` }, {
+  if (!apiKey) return { outcome: record("resend", "unavailable", correlationId), provider: "resend" };
+  const outcome = await attempt("resend", "https://api.resend.com/emails", { Authorization: `Bearer ${apiKey}` }, {
     from: "Olea Social <bookings@mail.oleasocial.co.uk>",
     to: [recipient],
     reply_to: email.replyTo,
     subject: email.subject,
     text: email.text,
   }, correlationId);
+  return { outcome, provider: "resend" };
 }

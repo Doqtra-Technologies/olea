@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { sendEnquiryEmail } from "../../../lib/enquiry-email";
+// Relative paths (not "@/") so tests/enquiry.test.mjs can stub these modules.
+import { claimSend, markNotification, saveEnquiry } from "../../../lib/enquiry-store";
 
 export const maxDuration = 30;
 
@@ -23,6 +26,8 @@ const allowedBookingOptions = new Set([
   "Full restaurant hire",
 ]);
 const allowedEventTypes = new Set(["On-Premise", "Off-Premise"]);
+// Made by the form once per fill and resent on retries, so an enquiry is stored and emailed once.
+const submissionIdPattern = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 const rateLimitWindowMs = 10 * 60 * 1000;
 const rateLimitMax = 5;
 const recentSubmissions = new Map<string, { count: number; resetAt: number }>();
@@ -46,7 +51,9 @@ function isValidDate(value: string) {
 
 type FieldErrors = Partial<Record<keyof Enquiry, string>>;
 
-function parseEnquiry(value: unknown): { enquiry: Enquiry } | { fieldErrors: FieldErrors } | null {
+function parseEnquiry(
+  value: unknown,
+): { enquiry: Enquiry; submissionId?: string } | { fieldErrors: FieldErrors } | null {
   if (!isRecord(value)) return null;
 
   const bookingOption = readString(value.bookingOption, 40);
@@ -61,6 +68,11 @@ function parseEnquiry(value: unknown): { enquiry: Enquiry } | { fieldErrors: Fie
   const guests = Number(value.guests);
 
   if (typeof value.website !== "string") return null;
+  // Pages from before this field existed send none, and the server makes one. Anything else must be a UUID v4.
+  const submissionId = value.submissionId;
+  if (submissionId !== undefined && (typeof submissionId !== "string" || !submissionIdPattern.test(submissionId))) {
+    return null;
+  }
 
   const fieldErrors: FieldErrors = {};
   if (!bookingOption || !allowedBookingOptions.has(bookingOption)) {
@@ -113,6 +125,7 @@ function parseEnquiry(value: unknown): { enquiry: Enquiry } | { fieldErrors: Fie
       message,
       website: value.website,
     },
+    submissionId: submissionId?.toLowerCase(),
   };
 }
 
@@ -195,23 +208,34 @@ export async function POST(request: Request) {
     enquiry.message || "(No message provided)",
   ].join("\n");
 
-  const result = await sendEnquiryEmail({
-    subject: `Private dining enquiry from ${fullName}`,
-    replyTo: enquiry.email,
-    text: emailText,
-  });
+  const correlationId = randomUUID();
+  const submissionId = parsed.submissionId ?? randomUUID();
+  console.info(
+    JSON.stringify({ event: "enquiry_received", correlationId, submissionIdFrom: parsed.submissionId ? "client" : "server" }),
+  );
 
-  if (result === "accepted") {
-    return Response.json({ message: "Thank you. Your enquiry has been accepted for sending." });
-  }
-  if (result === "unknown") {
+  // Save before any email: the customer is told "received" only once the enquiry is stored.
+  const saved = await saveEnquiry(enquiry, submissionId, correlationId);
+  if (saved.status === "error") {
     return Response.json(
-      { code: "DELIVERY_UNCONFIRMED", error: "We couldn't confirm your enquiry. Please call before resubmitting." },
-      { status: 502 },
+      { code: "ENQUIRY_NOT_SAVED", error: "We couldn't save your enquiry. Please call us." },
+      { status: 503 },
     );
   }
-  return Response.json(
-    { error: "We couldn't send your enquiry. Please try again or call us." },
-    { status: 502 },
-  );
+
+  // Sent, unconfirmed and failed rows already have their email result (an unconfirmed send is never repeated).
+  // A pending row is emailed by the one request that claims it, even when retries arrive together.
+  const id = saved.status === "created" ? saved.id : saved.row.id;
+  const pending = saved.status === "created" || saved.row.notification_status === "pending";
+  if (pending && (await claimSend(id, correlationId)) === "claimed") {
+    const result = await sendEnquiryEmail(
+      { subject: `Private dining enquiry from ${fullName}`, replyTo: enquiry.email, text: emailText },
+      correlationId,
+    );
+    // If recording fails the row stays pending, which the team sees as needing attention after 5 minutes.
+    await markNotification(id, result.outcome, result.provider, correlationId);
+  }
+
+  // Once saved, the customer always gets success; email problems are flagged on the row for the team.
+  return Response.json({ message: "Thank you. Your enquiry has been received." });
 }
