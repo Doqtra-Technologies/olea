@@ -206,7 +206,7 @@ The table holds personal data: names, email addresses, phone numbers and free-te
 
 ## Supabase plan and pausing
 
-Production is on the **Pro** plan, which does not pause. A Free-plan project pauses after a period
+The production project must be on the **Pro** plan (decided; it does not exist yet), which does not pause. A Free-plan project pauses after a period
 of inactivity, and while paused every enquiry would fail to save: customers would get the 503 and
 phone number. That is acceptable for `olea-staging` only. Restore a paused staging project from
 the Supabase dashboard.
