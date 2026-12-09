@@ -90,3 +90,11 @@ Without that rule, run `wordpress/refresh.sh` after editing to make the site rel
 6. Under **Settings → Reading**, keep "Discourage search engines" ticked so only the real site is indexed.
 
 Without the revalidate settings, content still refreshes on its own within an hour.
+
+## Group booking email
+
+FormSubmit is primary once activated and enabled; Resend is the fallback.
+Until FormSubmit is enabled, Resend continues handling enquiries.
+See [email setup and failure handling](docs/enquiry-email.md) for activation,
+environment variables, duplicate-send tradeoffs and verification. Run the mocked
+email and form regression checks with `npm test`.

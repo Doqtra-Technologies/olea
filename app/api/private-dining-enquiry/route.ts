@@ -1,3 +1,7 @@
+import { sendEnquiryEmail } from "../../../lib/enquiry-email";
+
+export const maxDuration = 30;
+
 type Enquiry = {
   bookingOption: string;
   date: string;
@@ -12,7 +16,6 @@ type Enquiry = {
   website: string;
 };
 
-const recipient = "booking@oleasocial.co.uk";
 const allowedBookingOptions = new Set([
   "Group booking",
   "Semi-private dining",
@@ -174,12 +177,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    console.error("Private dining email is not configured: RESEND_API_KEY is missing.");
-    return Response.json({ error: "Enquiries are temporarily unavailable. Please call us." }, { status: 503 });
-  }
-
   const fullName = `${enquiry.firstName} ${enquiry.lastName}`;
   const emailText = [
     "New private dining enquiry from the Olea Social website",
@@ -198,39 +195,23 @@ export async function POST(request: Request) {
     enquiry.message || "(No message provided)",
   ].join("\n");
 
-  let resendResponse: Response;
-  try {
-    resendResponse = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: "Olea Social <bookings@mail.oleasocial.co.uk>",
-        to: [recipient],
-        reply_to: enquiry.email,
-        subject: `Private dining enquiry from ${fullName}`,
-        text: emailText,
-      }),
-    });
-  } catch (error) {
-    console.error("Private dining email delivery request failed.", error);
-    return Response.json({ error: "We couldn't send your enquiry. Please call us." }, { status: 502 });
-  }
+  const result = await sendEnquiryEmail({
+    subject: `Private dining enquiry from ${fullName}`,
+    replyTo: enquiry.email,
+    text: emailText,
+  });
 
-  if (!resendResponse.ok) {
-    let resendError: { name?: unknown; message?: unknown } = {};
-    try {
-      resendError = await resendResponse.json();
-    } catch {
-      // Body was not JSON; the status code is still logged.
-    }
-    console.error(
-      `Resend rejected a private dining enquiry: status=${resendResponse.status} name=${String(resendError.name ?? "unknown")} message=${String(resendError.message ?? "").slice(0, 200)}`,
+  if (result === "accepted") {
+    return Response.json({ message: "Thank you. Your enquiry has been accepted for sending." });
+  }
+  if (result === "unknown") {
+    return Response.json(
+      { code: "DELIVERY_UNCONFIRMED", error: "We couldn't confirm your enquiry. Please call before resubmitting." },
+      { status: 502 },
     );
-    return Response.json({ error: "We couldn't send your enquiry. Please call us." }, { status: 502 });
   }
-
-  return Response.json({ message: "Thank you. Your enquiry has been sent to our team." });
+  return Response.json(
+    { error: "We couldn't send your enquiry. Please try again or call us." },
+    { status: 502 },
+  );
 }

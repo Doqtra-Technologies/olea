@@ -31,6 +31,7 @@ const labelStyles = "block font-mono text-xs text-white/85";
 export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProps) {
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
+  const [deliveryUnconfirmed, setDeliveryUnconfirmed] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const router = useRouter();
 
@@ -48,6 +49,7 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
     const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
     setStatus("sending");
     setFieldErrors({});
+    setDeliveryUnconfirmed(false);
 
     try {
       const response = await fetch("/api/private-dining-enquiry", {
@@ -57,10 +59,9 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
       });
 
       if (!response.ok) {
-        if (response.status === 400) {
-          const result: { fieldErrors?: FieldErrors } = await response.json().catch(() => ({}));
-          setFieldErrors(result.fieldErrors ?? {});
-        }
+        const result: { fieldErrors?: FieldErrors; code?: string } = await response.json().catch(() => ({}));
+        if (response.status === 400) setFieldErrors(result.fieldErrors ?? {});
+        setDeliveryUnconfirmed(result.code === "DELIVERY_UNCONFIRMED");
         setStatus("error");
         return;
       }
@@ -75,6 +76,8 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
       // Status stays "sending" so the form remains locked while the thank-you page loads.
       router.push("/private-dining/thank-you");
     } catch {
+      // The server may have accepted the enquiry before the connection was lost.
+      setDeliveryUnconfirmed(true);
       setStatus("error");
     }
   }
@@ -250,7 +253,10 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
               role="alert"
               className="mb-6 border-l-4 border-terracotta bg-cream px-5 py-4 text-sm leading-relaxed text-terracotta-deep"
             >
-              Sorry, your enquiry couldn&apos;t be sent. Please try again, or call us on {phoneLink}.
+              {deliveryUnconfirmed
+                ? "We couldn’t confirm whether your enquiry was sent. Please call us before resubmitting on "
+                : "Sorry, your enquiry couldn’t be sent. Please try again, or call us on "}
+              {phoneLink}.
             </p>
           ) : null}
           <button
