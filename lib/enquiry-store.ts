@@ -25,7 +25,7 @@ export type ClaimResult = "claimed" | "not_claimed" | "error";
 const table = "private_dining_enquiries";
 
 // Each Supabase call has its own deadline. Worst case for one request, with both email attempts:
-// insert 4s (times out) + read 2s + claim 2s + FormSubmit 8s + Resend 8s + status 2.5s = 26.5s,
+// insert 4s (times out) + read 2s + claim 2s + Mailgun 8s + Resend 8s + status 2.5s = 26.5s,
 // inside the route's maxDuration of 30s.
 // The keepalive has its own, longer deadline: nobody waits on it, and the first query after a quiet day can be slow.
 export const deadlinesMs = { insert: 4_000, read: 2_000, claim: 2_000, mark: 2_500, keepalive: 8_000 } as const;

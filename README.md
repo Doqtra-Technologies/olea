@@ -94,14 +94,17 @@ Without the revalidate settings, content still refreshes on its own within an ho
 ## Group booking enquiries
 
 Every valid enquiry from the private dining form is saved to Supabase first, then emailed to the
-team. FormSubmit is the primary email provider once activated and enabled, and Resend is the
-fallback. Until FormSubmit is enabled, Resend handles the email. The email result is recorded on
-the stored enquiry, and failed or uncertain emails are flagged there only: there are no alerts.
+team. Mailgun (EU region) is the primary email provider and Resend the fallback, used only when
+Mailgun is off or explicitly rejects the email. An uncertain Mailgun result is never re-sent through
+Resend. Mailgun is used only when `MAILGUN_PRIMARY_ENABLED=true` and `MAILGUN_API_KEY`,
+`MAILGUN_DOMAIN` and `MAILGUN_API_BASE` are set; until then Resend handles every email. The email
+result is recorded on the stored enquiry, and failed or uncertain emails are flagged there only:
+there are no alerts.
 
 - [Storage, duplicates, the "Needs attention" query and the staging checklist](docs/enquiry-storage.md)
   (needs `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, plus `CRON_SECRET` for the daily keepalive that
   stops the Free-plan project from pausing; migrations in `supabase/migrations/`)
-- [Email providers: setup, activation and failure handling](docs/enquiry-email.md)
+- [Email providers: routing, Mailgun setup, going live and rollback](docs/enquiry-email.md)
 - [Proposed staff dashboard](docs/admin-dashboard-proposal.md)
 
 Run the mocked storage, email and form checks with `npm test` (no network or database needed).
