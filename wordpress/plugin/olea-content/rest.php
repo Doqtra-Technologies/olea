@@ -22,9 +22,26 @@ function olea_rows($value): array
     return is_array($value) ? array_values($value) : [];
 }
 
-function olea_image($id): ?string
+/**
+ * Whether this request asked for resized images (?images=sized). The site serves images as they are,
+ * without an image optimiser, so it asks for a copy sized for where each image appears. Without the
+ * parameter every image is the full upload, as before.
+ */
+function olea_sized_images(?bool $set = null): bool
 {
-    return $id ? (wp_get_attachment_image_url((int) $id, 'full') ?: null) : null;
+    static $sized = false;
+    if ($set !== null) $sized = $set;
+    return $sized;
+}
+
+/**
+ * An image's address: the full upload, or with ?images=sized the given WordPress size, which is no larger
+ * than the upload (WordPress returns the full image when the upload is already smaller).
+ * 2048x2048 suits full-width photos, 1536x1536 banners and cards, large (1024) small gallery tiles.
+ */
+function olea_image($id, string $size = 'full'): ?string
+{
+    return $id ? (wp_get_attachment_image_url((int) $id, olea_sized_images() ? $size : 'full') ?: null) : null;
 }
 
 function olea_alt($id): ?string
@@ -32,9 +49,9 @@ function olea_alt($id): ?string
     return $id ? olea_text(get_post_meta((int) $id, '_wp_attachment_image_alt', true)) : null;
 }
 
-function olea_photos($ids): ?array
+function olea_photos($ids, string $size = 'full'): ?array
 {
-    $photos = array_map(fn ($id) => ['src' => olea_image($id), 'alt' => olea_alt($id) ?? ''], olea_rows($ids));
+    $photos = array_map(fn ($id) => ['src' => olea_image($id, $size), 'alt' => olea_alt($id) ?? ''], olea_rows($ids));
     return array_values(array_filter($photos, fn ($p) => $p['src'])) ?: null;
 }
 
@@ -90,7 +107,7 @@ function olea_home(): array
         'title' => (string) $p['title'],
         'body' => olea_split($p['body']) ?? [],
         'cta' => $p['cta_label'] && $p['cta_href'] ? ['label' => $p['cta_label'], 'href' => $p['cta_href']] : null,
-        'image' => olea_image($p['image']),
+        'image' => olea_image($p['image'], '2048x2048'),
         'alt' => olea_alt($p['image']) ?? '',
     ], $rows = olea_rows($f('promos')), array_keys($rows));
     return [
@@ -109,8 +126,8 @@ function olea_about(): array
         'paragraphs' => olea_split($f('paragraphs')),
         'name' => olea_split($f('name')),
         'regions' => olea_split($f('regions'), '/\R/'),
-        'slides' => olea_photos($f('slides')),
-        'gallery' => olea_photos($f('gallery')),
+        'slides' => olea_photos($f('slides'), '1536x1536'),
+        'gallery' => olea_photos($f('gallery'), 'large'),
     ];
 }
 
@@ -134,9 +151,9 @@ function olea_events(): array
             'date' => olea_text($f('date')),
             'endsOn' => olea_text($f('ends_on')),
             'showOnHome' => (bool) $f('show_on_home'),
-            'image' => olea_image($f('image')),
+            'image' => olea_image($f('image'), '1536x1536'),
             'alt' => olea_alt($f('image')) ?? '',
-            'banner' => olea_image($f('banner')),
+            'banner' => olea_image($f('banner'), '2048x2048'),
             'bannerAlt' => olea_alt($f('banner')),
             'menu' => $menu && $menu->post_status === 'publish' ? $menu->post_name : null,
         ];
@@ -180,7 +197,7 @@ function olea_posts(): array
             'metaTitle' => olea_text($f('meta_title')),
             'excerpt' => trim($p->post_excerpt),
             'date' => mysql2date('Y-m-d', $p->post_date),
-            'image' => olea_image($photo),
+            'image' => olea_image($photo, '1536x1536'),
             'alt' => olea_alt($photo),
             'intro' => olea_split($f('intro')) ?? [],
             'body' => apply_filters('the_content', $p->post_content),
@@ -206,7 +223,10 @@ add_action('rest_api_init', function () {
     foreach ($routes as $path => $callback) {
         register_rest_route('olea/v1', "/$path", [
             'methods' => 'GET',
-            'callback' => fn () => rest_ensure_response($callback()),
+            'callback' => function (WP_REST_Request $request) use ($callback) {
+                olea_sized_images($request->get_param('images') === 'sized');
+                return rest_ensure_response($callback());
+            },
             'permission_callback' => '__return_true',
         ]);
     }

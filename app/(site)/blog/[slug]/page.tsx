@@ -18,7 +18,12 @@ export async function generateMetadata({ params }: PageProps<"/blog/[slug]">): P
   const { slug } = await params;
   const post = await getPost(slug);
   if (!post) return {};
-  return { title: post.metaTitle ? { absolute: post.metaTitle } : post.title, description: post.excerpt };
+  return {
+    title: post.metaTitle ? { absolute: post.metaTitle } : post.title,
+    description: post.excerpt,
+    // The cover as the share image. Posts without one keep the site's default (app/opengraph-image.png).
+    ...(post.image && { openGraph: { images: [{ url: post.image, alt: post.alt ?? post.title }] } }),
+  };
 }
 
 export default async function PostPage({ params }: PageProps<"/blog/[slug]">) {
