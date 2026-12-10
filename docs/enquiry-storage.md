@@ -117,21 +117,28 @@ update both together.
 Apply to staging first, then production:
 
 1. **SQL Editor**: open the project, paste the whole migration file, Run. Or
-2. **CLI**: `npx supabase link --project-ref <ref>`, then `npx supabase db push` (check
-   `npx supabase db push --help` for your CLI version first).
+2. **CLI** (v3): `npx supabase db push --remote=<ref>`. Without `--remote`, CLI v3 pushes to a
+   local database. It asks for the database password, or takes `--password`. Check
+   `npx supabase db push --help` for your CLI version first. The CLI keeps local state, including
+   the linked project ref, in `supabase/.temp/` (gitignored).
 
 Use one method per project. Only the CLI records applied files (in
 `supabase_migrations.schema_migrations`); to move a project that was set up in the SQL Editor
 over to the CLI, run `npx supabase migration repair --status applied 20261209210146` first.
 
-Check after applying (SQL Editor):
+Check after applying, in the SQL Editor or with `npx supabase db query --remote=<ref> --read-only`:
 
 ```sql
-select grantee, string_agg(privilege_type, ', ' order by privilege_type)
-  from information_schema.role_table_grants
- where table_name = 'private_dining_enquiries' group by grantee;
--- expect only: service_role | INSERT, SELECT, UPDATE
+select r.role, string_agg(p.priv, ', ' order by p.priv) as privileges
+  from (values ('anon'), ('authenticated'), ('service_role')) r(role)
+ cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) p(priv)
+ where has_table_privilege(r.role, 'public.private_dining_enquiries', p.priv)
+ group by r.role;
+-- expect one row: service_role | INSERT, SELECT, UPDATE
 ```
+
+(Don't rely on `information_schema.role_table_grants`: it only lists grants made by or to a role
+the querying user belongs to, so under the CLI's read-only role it shows nothing.)
 
 Access model: RLS is enabled with no policies, and only `service_role` has privileges: SELECT,
 INSERT and UPDATE, with no DELETE. `anon` and `authenticated` have none, so the publishable key and
@@ -209,7 +216,7 @@ The table holds personal data: names, email addresses, phone numbers and free-te
 
 ## Supabase plan and pausing
 
-The production project must be on the **Pro** plan (decided; it does not exist yet), which does not pause. A Free-plan project pauses after a period
+The production project must be on the **Pro** plan (decided), which does not pause. A Free-plan project pauses after a period
 of inactivity, and while paused every enquiry would fail to save: customers would get the 503 and
 phone number. That is acceptable for `olea-staging` only. Restore a paused staging project from
 the Supabase dashboard.
