@@ -137,7 +137,7 @@ manual. The runner uses Node 26 APIs, matching the current development environme
 - Read-only Vercel inspection found the existing production `RESEND_API_KEY` and
   no FormSubmit flags. Secret values were not read or displayed.
 - With user approval, one synthetic activation request was attempted for the
-  developer's address, nikhilbajantri86@gmail.com, using the production form URL.
+  developer test inbox, using the production form URL.
   Reference: `OLEA-ACT-20261210`. The request timed out after ten seconds with no
   response. Acceptance, activation and receipt remain unconfirmed. No automatic
   retry was made. The application recipient remains `booking@oleasocial.co.uk`.
@@ -166,7 +166,7 @@ manual. The runner uses Node 26 APIs, matching the current development environme
 
 ### Developer activation retry
 
-The user approved one retry to `nikhilbajantri86@gmail.com`. The reviewed synthetic
+The user approved one retry to the developer test inbox. The reviewed synthetic
 payload (717 bytes) was uploaded, but the request received no response before the
 45-second deadline (curl exit 28, HTTP status unavailable). Upload completion is
 not evidence of provider acceptance, activation, or inbox delivery. No further
@@ -184,7 +184,7 @@ On 10 December 2026 the existing implementation was reviewed again against the
 official AJAX, controls and FAQ documentation. A temporary harness at
 `/tmp/olea-formsubmit-server-check.mjs` transpiles the existing email helper in
 memory and overrides only the outgoing FormSubmit recipient to
-`nikhilbajantri86@gmail.com`. It uses the actual application payload, the actual
+the developer test inbox. It uses the actual application payload, the actual
 Olea `_url` and eight-second timeout; it blocks any Resend network request and
 changes no application files, environment files, production flags or secrets.
 Its default mode prepares a request without sending it.
@@ -215,7 +215,7 @@ URL override. No build-system changes or deployment were performed.
 ### Follow-up executed with user authorization
 
 At the user's request to execute the next test directly, a second isolated harness
-used `nikhilbajantri86@gmail.com` for both recipient and Reply-To, reference
+used the developer test inbox for both recipient and Reply-To, reference
 `OLEA-SERVER-20261210-02`. The one live request again aborted after about 8.01s
 without provider response. No secondary email, automatic retry, client-address
 request or production configuration change occurred.
@@ -232,8 +232,8 @@ until a controlled hosted test or provider investigation resolves this blocker.
 ### Isolated Vercel preview verification
 
 An isolated diagnostic Next.js preview was prepared under
-`/tmp/olea-formsubmit-preview-wWM00d` and deployed with user authorization to:
-https://olea-social-ngezaqciy-nikhilbajantri86-gmailcoms-projects.vercel.app
+`/tmp/olea-formsubmit-preview-wWM00d` and deployed with user authorization to an
+isolated preview.
 Deployment: `dpl_972sGx5F8diSs1yk56jnV5J7vWMt` (Preview, READY, Node 26.x, lhr1).
 Only ten reviewed diagnostic files were uploaded; no repository environment files,
 CMS data, production application pages, or credentials were included in source.
@@ -257,7 +257,7 @@ Verification before the live test:
 
 After separate explicit approval, exactly one controlled POST was invoked:
 reference `OLEA-VERCEL-20261210-01`, recipient and Reply-To
-`nikhilbajantri86@gmail.com`, actual `_url`
+the developer test inbox, actual `_url`
 `https://www.oleasocial.co.uk/private-dining`, synthetic booking fields only.
 The API returned HTTP 502 with provider outcome `unknown`. Runtime logs in lhr1
 showed no provider HTTP status and the unknown result approximately eight seconds
@@ -283,16 +283,16 @@ Native `node:https` returned HEAD headers in 168 ms; native fetch and HTTP/2 HEA
 completed in approximately 5.7 seconds. These differences justified a separately
 approved instrumented standard-HTTPS POST, not a production transport change.
 
-That test ran on preview deployment `dpl_pomALFRgbKCaxTVMNmCxvaQBHYK5`:
-https://olea-social-kyyrhszf4-nikhilbajantri86-gmailcoms-projects.vercel.app
+That test ran on preview deployment `dpl_pomALFRgbKCaxTVMNmCxvaQBHYK5`, an
+isolated preview.
 The instrumented endpoint is protected by Vercel Authentication, a private token,
-an expiry, a fixed Gmail recipient, and a fixed confirmation reference. It cannot
+an expiry, a fixed recipient (the developer test inbox), and a fixed confirmation reference. It cannot
 send through Resend or to the client. Ten mocked diagnostic checks and its
 TypeScript check passed; Vercel built it successfully. A read-only authenticated
 metadata check verified the full approved payload before sending.
 
 After explicit user approval, exactly one request was sent, reference
-`OLEA-HTTPS-20261210-01`, to and Reply-To `nikhilbajantri86@gmail.com`, using the
+`OLEA-HTTPS-20261210-01`, to and Reply-To the developer test inbox, using the
 actual Olea `_url`, documented JSON controls and unchanged 8-second deadline.
 Measured result: DNS 33 ms, TCP 38 ms, verified TLS 49 ms, then
 `headers_timeout` at 8,008 ms; HTTP status was unavailable and outcome `unknown`.
