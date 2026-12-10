@@ -11,7 +11,7 @@ No secret values live in this file. Secrets: `wordpress/deploy/.env.deploy` (ser
 | Website, old | Vercel team **gourmetica**, project **olea** (no access from our account). Serves oleasocial.co.uk until the domain moves. Never deploy to it |
 | CMS | https://cms.oleasocial.co.uk/wp-admin, GoDaddy cPanel account `cbyvgpab6678`, docroot `~/public_html/cms`, DB `olea_wp` (prefix `wp_`) |
 | Old CMS (rollback) | Sanity project `i3daovoa`, dataset `production`. Kept, not deleted |
-| DNS / email | GoDaddy. Root `@` A 216.198.79.1 (Vercel), `www` CNAME to Vercel, `cms` A 92.205.169.47, mail on Microsoft 365 + Resend. Only the Vercel records may change for the domain move; never MX/SPF/DKIM/DMARC/autodiscover/Resend |
+| DNS / email | GoDaddy. Root `@` A 216.198.79.1 (Vercel), `www` CNAME to Vercel, `cms` A 92.205.169.47, mail on Microsoft 365 + Resend (+ Mailgun on `notify.`, once added). Only the Vercel records may change for the domain move; never MX/SPF/DKIM/DMARC/autodiscover/Resend/Mailgun |
 
 ## olea-social environment variables (Production and Preview)
 
@@ -20,6 +20,10 @@ No secret values live in this file. Secrets: `wordpress/deploy/.env.deploy` (ser
 | `WORDPRESS_URL` | lib/content.ts, next.config.ts (image remotePatterns) | `https://cms.oleasocial.co.uk` |
 | `REVALIDATE_SECRET` | app/api/revalidate | `OLEA_REVALIDATE_SECRET` in `wordpress/.env` (same as wp-config.php on the server) |
 | `RESEND_API_KEY` | app/api/private-dining-enquiry | Resend key for the verified domain `mail.oleasocial.co.uk`. Mail goes from `bookings@mail.oleasocial.co.uk` to `booking@oleasocial.co.uk`, reply-to the enquirer |
+| `MAILGUN_PRIMARY_ENABLED` | lib/enquiry-email.ts | `true` makes Mailgun the primary enquiry email provider (Resend stays the fallback); anything else means Resend only. Set it last, and only after the `notification_provider` migration is applied to that environment's Supabase project. Rollback: `false`, then redeploy. See docs/enquiry-email.md |
+| `MAILGUN_API_KEY` | lib/enquiry-email.ts | Mailgun Domain Sending Key for `notify.oleasocial.co.uk` (EU region). Never an account-wide key |
+| `MAILGUN_DOMAIN` | lib/enquiry-email.ts | `notify.oleasocial.co.uk`. Mail goes from `bookings@notify.oleasocial.co.uk` to `booking@oleasocial.co.uk`, reply-to the enquirer |
+| `MAILGUN_API_BASE` | lib/enquiry-email.ts | `https://api.eu.mailgun.net` |
 | `SUPABASE_URL` | lib/supabase-admin.ts (enquiry storage) | Production: the production Supabase project (London). Preview: the `olea-staging` project. Never the same project for both |
 | `CRON_SECRET` | app/api/cron/keepalive (daily Vercel Cron, vercel.json) | A long random secret. Vercel sends it to the cron as `Authorization: Bearer …`. Production and Preview have separate values. Without it the keepalive answers 401, and the Free-plan Supabase project pauses after a week without activity: see docs/enquiry-storage.md |
 | `SUPABASE_SECRET_KEY` | lib/supabase-admin.ts | The secret key (`sb_secret_…`) of the project in `SUPABASE_URL`. Server-only, never `NEXT_PUBLIC_`. Without it every enquiry fails to save: see docs/enquiry-storage.md |
