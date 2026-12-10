@@ -51,7 +51,8 @@ export default async function WhatsOnItemPage({ params }: PageProps<"/whats-on/[
               alt={item.bannerAlt ?? ""}
               width={2000}
               height={800}
-              priority
+              loading="eager"
+              fetchPriority="high"
               sizes="(min-width: 1280px) 1184px, 100vw"
               className="h-auto w-full shadow-xl"
             />

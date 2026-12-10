@@ -15,7 +15,8 @@ export default async function Home() {
           src="/images/olea-banner.webp"
           alt="Overhead view of a marble table spread with hummus, croquetas, dips and meze at Olea Social"
           fill
-          priority
+          loading="eager"
+          fetchPriority="high"
           sizes="100vw"
           className="animate-slow-zoom object-cover"
         />

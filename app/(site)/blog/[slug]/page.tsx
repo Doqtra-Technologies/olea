@@ -48,7 +48,7 @@ export default async function PostPage({ params }: PageProps<"/blog/[slug]">) {
       {post.image && (
         <Container className="max-w-4xl">
           <div className="relative aspect-[16/10] overflow-hidden">
-            <Image src={post.image} alt={post.alt ?? ""} fill priority sizes="(min-width: 1024px) 900px, 100vw" className="object-cover" />
+            <Image src={post.image} alt={post.alt ?? ""} fill loading="eager" fetchPriority="high" sizes="(min-width: 1024px) 900px, 100vw" className="object-cover" />
           </div>
         </Container>
       )}
