@@ -54,14 +54,11 @@ export function PageHero({
     >
       {image && (
         <>
-          {/* Hero photos load eagerly at high priority rather than with `preload` (formerly `priority`): a preload is a
-              <head> hint that also travels in the route's prefetch, so every page linking here would download this photo. */}
           <Image
             src={image}
             alt={alt ?? ""}
             fill
-            loading="eager"
-            fetchPriority="high"
+            priority
             sizes="100vw"
             className="animate-slow-zoom object-cover"
           />
