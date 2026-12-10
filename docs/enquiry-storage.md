@@ -100,6 +100,7 @@ Server-side only; none may have a `NEXT_PUBLIC_` prefix.
 | `SUPABASE_URL` | production project (London) | `olea-staging` project | `olea-staging` |
 | `SUPABASE_SECRET_KEY` | production secret key (`sb_secret_…`) | staging secret key | staging secret key |
 | `ENQUIRY_FAULT` | never set (ignored anyway) | optional, for tests | optional, for tests |
+| `CRON_SECRET` | random secret; Vercel sends it to the daily keepalive | its own random secret (crons don't run on Preview) | only to call the keepalive by hand |
 
 Never point Preview or a laptop at the production project. The publishable key is not used by the
 enquiry path at all. A secret key bypasses Row Level Security; it lives only in server
@@ -214,12 +215,45 @@ The table holds personal data: names, email addresses, phone numbers and free-te
 - **Erasure requests:** delete the person's rows in the SQL Editor (`where email = '…'`).
 - Production lives in the London region; staging must only ever hold synthetic data.
 
-## Supabase plan and pausing
+## Supabase plan, keepalive and backups
 
-The production project must be on the **Pro** plan (decided), which does not pause. A Free-plan project pauses after a period
-of inactivity, and while paused every enquiry would fail to save: customers would get the 503 and
-phone number. That is acceptable for `olea-staging` only. Restore a paused staging project from
-the Supabase dashboard.
+Production (`olea-production`) runs on the **Free** plan, decided on 10 Dec 2026. Free has two
+limits that matter here.
+
+**Pausing.** Supabase pauses Free projects after 1 week of inactivity. While a project is paused,
+every enquiry fails to save: customers get the 503 message and the phone number, and no email is
+sent. A daily keepalive prevents this:
+
+- `vercel.json` schedules a Vercel Cron job at 06:00 UTC. On the Hobby plan it can run any time
+  within that hour.
+- Vercel calls `GET /api/cron/keepalive` with `Authorization: Bearer <CRON_SECRET>`. Anything else
+  gets 401, compared in constant time.
+- The route reads one row id (`select id limit 1`) with the secret key and writes nothing.
+- It answers `{ "ok": true }`, or 503 `{ "ok": false }` if the database didn't answer within 8s.
+  That's longer than the enquiry route's deadlines, because nobody waits on the keepalive and the
+  first query after a quiet day can be slow.
+- It logs one `enquiry_keepalive` line and never returns data.
+- Cron jobs run only on production deployments.
+- Each deployment captures `CRON_SECRET` when it's built, so a changed secret takes effect after the
+  next deploy.
+- **Check it:** in Vercel → Settings → Cron Jobs → View Logs (or the runtime logs), there should be
+  one `enquiry_keepalive` line with `"outcome":"ok"` a day. If the line says `"unauthorized"` with
+  `"reason":"not_configured"`, `CRON_SECRET` is missing in Production.
+- Supabase doesn't define what counts as activity. A daily API read is the usual approach, but check
+  the project's status in the dashboard after the first week.
+- `olea-staging` gets no keepalive, because crons don't run on Preview. Restore it from the Supabase
+  dashboard when it pauses; that's acceptable for staging only.
+
+**No automatic backups.** Supabase takes daily backups only on Pro and above (7 days on Pro). If the
+production project or its data is lost, every stored enquiry is gone. Recommended:
+
+- **A weekly CSV export.** In Supabase, open Table Editor → `private_dining_enquiries` → Export →
+  CSV, or run a `select` in the SQL Editor and download the result.
+  - The export is personal data. Keep it in one access-controlled place (not email or a personal
+    laptop), and delete old exports in line with the retention period above.
+  - Supabase also suggests `supabase db dump` for off-site backups.
+- **Upgrade to Pro when the client agrees.** That ends the pausing and adds 7 days of daily
+  backups. The keepalive is then unnecessary, but harmless.
 
 ## Rollback
 

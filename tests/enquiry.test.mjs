@@ -32,7 +32,7 @@ const fixture = {
 const personalData = [fixture.lastName, fixture.mobile, fixture.email, fixture.message];
 const uuidV4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
 const formsubmitFlags = ["FORMSUBMIT_PRIMARY_ENABLED", "FORMSUBMIT_ACTIVATION_CONFIRMED", "FORMSUBMIT_ALLOW_NO_CAPTCHA"];
-const envNames = ["RESEND_API_KEY", ...formsubmitFlags, "SUPABASE_URL", "SUPABASE_SECRET_KEY", "ENQUIRY_FAULT", "VERCEL_ENV"];
+const envNames = ["RESEND_API_KEY", ...formsubmitFlags, "SUPABASE_URL", "SUPABASE_SECRET_KEY", "ENQUIRY_FAULT", "VERCEL_ENV", "CRON_SECRET"];
 
 // In-memory stand-in for the Supabase client, covering only the calls lib/enquiry-store.ts makes. It keeps
 // submission_id unique (INSERT ... ON CONFLICT DO NOTHING) and runs the claim like the SQL function: a
@@ -66,6 +66,7 @@ function createDatabase() {
     update(values) { this.op = "mark"; this.values = values; return this; }
     select(columns) { this.op ??= "read"; this.columns = columns.split(",").map((column) => column.trim()); return this; }
     eq(column, value) { this.filters[column] = value; return this; }
+    limit(count) { this.limitCount = count; return this; }
     abortSignal(signal) { this.signal = signal; return this; }
     maybeSingle() { this.single = true; return this; }
     then(onFulfilled, onRejected) { return answer(this.op, this.signal, () => this.perform()).then(onFulfilled, onRejected); }
@@ -86,7 +87,7 @@ function createDatabase() {
         for (const row of matches) Object.assign(row, this.values);
         return { data: matches.map(pick), error: null, status: 200 };
       }
-      const found = matches.map(pick);
+      const found = matches.map(pick).slice(0, this.limitCount ?? Infinity);
       return { data: this.single ? found[0] ?? null : found, error: null, status: 200 };
     }
   }
@@ -680,7 +681,7 @@ for (const [url, key] of [[undefined, "sb_secret_test-value"], ["https://staging
 test("enquiry storage stays server-only and never uses a publishable or public key", () => {
   const admin = readFileSync(resolve("lib/supabase-admin.ts"), "utf8");
   assert.match(admin, /^import "server-only";/);
-  for (const file of ["lib/supabase-admin.ts", "lib/enquiry-store.ts", "app/api/private-dining-enquiry/route.ts"]) {
+  for (const file of ["lib/supabase-admin.ts", "lib/enquiry-store.ts", "app/api/private-dining-enquiry/route.ts", "app/api/cron/keepalive/route.ts"]) {
     assert.doesNotMatch(readFileSync(resolve(file), "utf8"), /NEXT_PUBLIC_|SUPABASE_PUBLISHABLE_KEY|SUPABASE_ANON_KEY/, file);
   }
   for (const file of ["components/private-dining-enquiry-form.tsx", "components/private-dining-thank-you.tsx"]) {
@@ -698,6 +699,109 @@ test("the migration keeps enquiries server-only and claims with a conditional up
   assert.match(sql, /revoke all on function public\.claim_private_dining_enquiry_send\(uuid\) from public, anon, authenticated;/);
   assert.match(sql, /set send_claimed_at = now\(\) where id = p_id and notification_status = 'pending' and \(send_claimed_at is null or send_claimed_at < now\(\) - interval '2 minutes'\)/);
   assert.match(sql, /submission_id uuid not null unique/);
+});
+
+// The daily keepalive (Vercel Cron) that stops the Free-plan Supabase project from pausing.
+
+const { GET: keepalive } = compile(resolve("app/api/cron/keepalive/route.ts"), {
+  "../../../../lib/enquiry-store": { pingStore: (...args) => { events.push("pingStore"); return realStore.pingStore(...args); } },
+});
+const cronSecret = "test-cron-secret-0123456789abcdef";
+const cronRequest = (authorization) => new Request("https://www.oleasocial.co.uk/api/cron/keepalive", {
+  headers: authorization === undefined ? {} : { authorization },
+});
+const keepaliveLogs = () => logs.filter((entry) => entry.event === "enquiry_keepalive");
+
+for (const [name, authorization, reason] of [
+  ["no Authorization header", undefined, "missing_token"],
+  ["a wrong token of the same length", `Bearer ${cronSecret.slice(0, -1)}X`, "wrong_token"],
+  ["a wrong token of another length", "Bearer short", "wrong_token"],
+  ["the secret without the Bearer prefix", cronSecret, "wrong_token"],
+  ["an empty Bearer token", "Bearer ", "wrong_token"],
+]) {
+  test(`keepalive refuses ${name} with 401 and never touches the database`, async () => {
+    process.env.CRON_SECRET = cronSecret;
+    const response = await keepalive(cronRequest(authorization));
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { error: "Unauthorized" });
+    assert.deepEqual(db.calls, []);
+    assert.deepEqual(events, []);
+    assert.deepEqual(keepaliveLogs().map((entry) => [entry.outcome, entry.reason]), [["unauthorized", reason]]);
+    assert.ok(!JSON.stringify(logs).includes(cronSecret));
+  });
+}
+
+test("keepalive refuses every request while CRON_SECRET is not set", async () => {
+  for (const authorization of [undefined, "Bearer ", "Bearer undefined", `Bearer ${cronSecret}`]) {
+    assert.equal((await keepalive(cronRequest(authorization))).status, 401);
+  }
+  assert.deepEqual(db.calls, []);
+  assert.ok(keepaliveLogs().every((entry) => entry.reason === "not_configured"));
+});
+
+test("keepalive with the right token reads one id, changes nothing and returns no data", async () => {
+  process.env.CRON_SECRET = cronSecret;
+  db.seed();
+  db.seed({ notification_status: "sent" });
+  const before = structuredClone(db.rows);
+  const queries = [];
+  const from = db.client.from;
+  db.client.from = (table) => { const query = from(table); queries.push(query); return query; };
+  const response = await keepalive(cronRequest(`Bearer ${cronSecret}`));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.deepEqual(queries.map((query) => [query.op, query.columns, query.limitCount]), [["read", ["id"], 1]]);
+  assert.deepEqual(db.calls, ["read"]);
+  assert.deepEqual(db.rows, before);
+  assert.equal(logs.length, 1);
+  assert.deepEqual(keepaliveLogs().map((entry) => entry.outcome), ["ok"]);
+});
+
+test("keepalive reports a database error as 503 with no data and no database message", async () => {
+  process.env.CRON_SECRET = cronSecret;
+  db.script.read = "error";
+  const response = await keepalive(cronRequest(`Bearer ${cronSecret}`));
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false });
+  const [entry] = keepaliveLogs();
+  assert.deepEqual([entry.outcome, entry.reason, entry.code, entry.status], ["error", "db_error", "23514", 400]);
+});
+
+test("keepalive gives up on a database that never answers after its 8s deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  process.env.CRON_SECRET = cronSecret;
+  db.script.read = "hang";
+  db.started.read = Promise.withResolvers();
+  const operation = keepalive(cronRequest(`Bearer ${cronSecret}`));
+  await db.started.read.promise;
+  t.mock.timers.tick(7_999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(keepaliveLogs().length, 0, "still waiting just before the deadline");
+  t.mock.timers.tick(1);
+  const response = await operation;
+  assert.equal(response.status, 503);
+  assert.equal(keepaliveLogs()[0].reason, "timeout");
+});
+
+test("the keepalive only reads: no write calls in its route or in pingStore", () => {
+  const route = readFileSync(resolve("app/api/cron/keepalive/route.ts"), "utf8");
+  // The route never queries the database itself (its only .update( is the hash); pingStore does the one read.
+  assert.doesNotMatch(route, /supabase|\.from\(|\.(insert|upsert|delete|rpc)\(/);
+  assert.match(route, /timingSafeEqual/);
+  const store = readFileSync(resolve("lib/enquiry-store.ts"), "utf8");
+  const ping = store.slice(store.indexOf("export async function pingStore"));
+  assert.ok(ping.length > 0 && ping.length < store.length);
+  assert.doesNotMatch(ping, /\.(insert|upsert|update|delete|rpc)\(/);
+});
+
+test("vercel.json runs the keepalive once a day and keeps the deployment rules", () => {
+  const config = JSON.parse(readFileSync(resolve("vercel.json"), "utf8"));
+  assert.deepEqual(config.git, { deploymentEnabled: { main: true, staging: true, "**": false } });
+  assert.deepEqual(config.crons.map((cron) => cron.path), ["/api/cron/keepalive"]);
+  // A fixed minute and hour, every day: Hobby allows at most one run a day.
+  assert.match(config.crons[0].schedule, /^\d{1,2} \d{1,2} \* \* \*$/);
 });
 
 // The form and thank-you page.

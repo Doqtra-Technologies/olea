@@ -99,7 +99,8 @@ fallback. Until FormSubmit is enabled, Resend handles the email. The email resul
 the stored enquiry, and failed or uncertain emails are flagged there only: there are no alerts.
 
 - [Storage, duplicates, the "Needs attention" query and the staging checklist](docs/enquiry-storage.md)
-  (needs `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; migrations in `supabase/migrations/`)
+  (needs `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, plus `CRON_SECRET` for the daily keepalive that
+  stops the Free-plan project from pausing; migrations in `supabase/migrations/`)
 - [Email providers: setup, activation and failure handling](docs/enquiry-email.md)
 - [Proposed staff dashboard](docs/admin-dashboard-proposal.md)
 

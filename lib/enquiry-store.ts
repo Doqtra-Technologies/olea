@@ -27,7 +27,8 @@ const table = "private_dining_enquiries";
 // Each Supabase call has its own deadline. Worst case for one request, with both email attempts:
 // insert 4s (times out) + read 2s + claim 2s + FormSubmit 8s + Resend 8s + status 2.5s = 26.5s,
 // inside the route's maxDuration of 30s.
-export const deadlinesMs = { insert: 4_000, read: 2_000, claim: 2_000, mark: 2_500 } as const;
+// The keepalive has its own, longer deadline: nobody waits on it, and the first query after a quiet day can be slow.
+export const deadlinesMs = { insert: 4_000, read: 2_000, claim: 2_000, mark: 2_500, keepalive: 8_000 } as const;
 
 const statusFor: Record<Outcome, NotificationStatus> = {
   accepted: "sent",
@@ -203,4 +204,21 @@ export async function markNotification(id: string, outcome: Outcome, provider: P
   }
   log(false, { op: "mark", outcome: notificationStatus, provider, correlationId });
   return true;
+}
+
+export type PingResult = { ok: true } | { ok: false; reason: string; code?: string; status?: number };
+
+// The daily keepalive's only database call: read one row id and discard it. A Free-plan Supabase project
+// pauses after a week without activity, and while paused every enquiry fails to save. Never writes.
+export async function pingStore(): Promise<PingResult> {
+  try {
+    getSupabaseAdmin();
+  } catch {
+    return { ok: false, reason: "not_configured" };
+  }
+  const result = await withDeadline(deadlinesMs.keepalive, (signal) =>
+    getSupabaseAdmin().from(table).select("id").limit(1).abortSignal(signal),
+  );
+  if (result === "timeout" || result.error) return { ok: false, ...failure(result) };
+  return { ok: true };
 }
