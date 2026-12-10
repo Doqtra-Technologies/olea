@@ -16,7 +16,15 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/whats-on/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const item = (await getWhatsOn()).items.find((i) => i.slug === slug);
-  return item ? { title: item.title, description: item.summary } : {};
+  if (!item) return {};
+  return {
+    title: item.title,
+    description: item.summary,
+    // The wide banner suits link previews best; otherwise the poster.
+    openGraph: {
+      images: [item.banner ? { url: item.banner, alt: item.bannerAlt ?? item.title } : { url: item.image, alt: item.alt || item.title }],
+    },
+  };
 }
 
 export default async function WhatsOnItemPage({ params }: PageProps<"/whats-on/[slug]">) {

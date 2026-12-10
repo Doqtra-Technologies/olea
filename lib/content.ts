@@ -34,7 +34,8 @@ export type Post = {
 async function fetchContent<T>(path: string): Promise<T | null> {
   if (!wordpressUrl) return null;
   // ?rest_route= works whether or not WordPress has pretty permalinks switched on.
-  const res = await fetch(`${wordpressUrl}/?rest_route=/olea/v1/${path}`, { signal: AbortSignal.timeout(15_000) });
+  // images=sized: a resized copy of each photo rather than the full upload, as images are served unoptimised.
+  const res = await fetch(`${wordpressUrl}/?rest_route=/olea/v1/${path}&images=sized`, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`WordPress returned ${res.status} for ${path}`);
   return res.json();
 }
