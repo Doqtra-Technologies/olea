@@ -3,7 +3,14 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "staging": true,
       "**": false
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/keepalive",
+      "schedule": "0 6 * * *"
+    }
+  ]
 }

@@ -1,3 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { sendEnquiryEmail } from "../../../lib/enquiry-email";
+// Relative paths (not "@/") so tests/enquiry.test.mjs can stub these modules.
+import { claimSend, markNotification, saveEnquiry } from "../../../lib/enquiry-store";
+
+export const maxDuration = 30;
+
 type Enquiry = {
   bookingOption: string;
   date: string;
@@ -12,7 +19,6 @@ type Enquiry = {
   website: string;
 };
 
-const recipient = "booking@oleasocial.co.uk";
 const allowedBookingOptions = new Set([
   "Group booking",
   "Semi-private dining",
@@ -20,6 +26,8 @@ const allowedBookingOptions = new Set([
   "Full restaurant hire",
 ]);
 const allowedEventTypes = new Set(["On-Premise", "Off-Premise"]);
+// Made by the form once per fill and resent on retries, so an enquiry is stored and emailed once.
+const submissionIdPattern = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 const rateLimitWindowMs = 10 * 60 * 1000;
 const rateLimitMax = 5;
 const recentSubmissions = new Map<string, { count: number; resetAt: number }>();
@@ -43,7 +51,9 @@ function isValidDate(value: string) {
 
 type FieldErrors = Partial<Record<keyof Enquiry, string>>;
 
-function parseEnquiry(value: unknown): { enquiry: Enquiry } | { fieldErrors: FieldErrors } | null {
+function parseEnquiry(
+  value: unknown,
+): { enquiry: Enquiry; submissionId?: string } | { fieldErrors: FieldErrors } | null {
   if (!isRecord(value)) return null;
 
   const bookingOption = readString(value.bookingOption, 40);
@@ -58,6 +68,11 @@ function parseEnquiry(value: unknown): { enquiry: Enquiry } | { fieldErrors: Fie
   const guests = Number(value.guests);
 
   if (typeof value.website !== "string") return null;
+  // Pages from before this field existed send none, and the server makes one. Anything else must be a UUID v4.
+  const submissionId = value.submissionId;
+  if (submissionId !== undefined && (typeof submissionId !== "string" || !submissionIdPattern.test(submissionId))) {
+    return null;
+  }
 
   const fieldErrors: FieldErrors = {};
   if (!bookingOption || !allowedBookingOptions.has(bookingOption)) {
@@ -110,6 +125,7 @@ function parseEnquiry(value: unknown): { enquiry: Enquiry } | { fieldErrors: Fie
       message,
       website: value.website,
     },
+    submissionId: submissionId?.toLowerCase(),
   };
 }
 
@@ -174,12 +190,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    console.error("Private dining email is not configured: RESEND_API_KEY is missing.");
-    return Response.json({ error: "Enquiries are temporarily unavailable. Please call us." }, { status: 503 });
-  }
-
   const fullName = `${enquiry.firstName} ${enquiry.lastName}`;
   const emailText = [
     "New private dining enquiry from the Olea Social website",
@@ -198,39 +208,34 @@ export async function POST(request: Request) {
     enquiry.message || "(No message provided)",
   ].join("\n");
 
-  let resendResponse: Response;
-  try {
-    resendResponse = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: "Olea Social <bookings@mail.oleasocial.co.uk>",
-        to: [recipient],
-        reply_to: enquiry.email,
-        subject: `Private dining enquiry from ${fullName}`,
-        text: emailText,
-      }),
-    });
-  } catch (error) {
-    console.error("Private dining email delivery request failed.", error);
-    return Response.json({ error: "We couldn't send your enquiry. Please call us." }, { status: 502 });
-  }
+  const correlationId = randomUUID();
+  const submissionId = parsed.submissionId ?? randomUUID();
+  console.info(
+    JSON.stringify({ event: "enquiry_received", correlationId, submissionIdFrom: parsed.submissionId ? "client" : "server" }),
+  );
 
-  if (!resendResponse.ok) {
-    let resendError: { name?: unknown; message?: unknown } = {};
-    try {
-      resendError = await resendResponse.json();
-    } catch {
-      // Body was not JSON; the status code is still logged.
-    }
-    console.error(
-      `Resend rejected a private dining enquiry: status=${resendResponse.status} name=${String(resendError.name ?? "unknown")} message=${String(resendError.message ?? "").slice(0, 200)}`,
+  // Save before any email: the customer is told "received" only once the enquiry is stored.
+  const saved = await saveEnquiry(enquiry, submissionId, correlationId);
+  if (saved.status === "error") {
+    return Response.json(
+      { code: "ENQUIRY_NOT_SAVED", error: "We couldn't save your enquiry. Please call us." },
+      { status: 503 },
     );
-    return Response.json({ error: "We couldn't send your enquiry. Please call us." }, { status: 502 });
   }
 
-  return Response.json({ message: "Thank you. Your enquiry has been sent to our team." });
+  // Sent, unconfirmed and failed rows already have their email result (an unconfirmed send is never repeated).
+  // A pending row is emailed by the one request that claims it, even when retries arrive together.
+  const id = saved.status === "created" ? saved.id : saved.row.id;
+  const pending = saved.status === "created" || saved.row.notification_status === "pending";
+  if (pending && (await claimSend(id, correlationId)) === "claimed") {
+    const result = await sendEnquiryEmail(
+      { subject: `Private dining enquiry from ${fullName}`, replyTo: enquiry.email, text: emailText },
+      correlationId,
+    );
+    // If recording fails the row stays pending, which the team sees as needing attention after 5 minutes.
+    await markNotification(id, result.outcome, result.provider, correlationId);
+  }
+
+  // Once saved, the customer always gets success; email problems are flagged on the row for the team.
+  return Response.json({ message: "Thank you. Your enquiry has been received." });
 }

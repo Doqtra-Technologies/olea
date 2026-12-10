@@ -43,7 +43,7 @@ export function PrivateDiningThankYou({ phone }: { phone: string }) {
         Thank you{firstName ? `, ${firstName}` : ""}
       </h2>
       <p className="mt-5 max-w-xl leading-relaxed text-ink/80">
-        Your enquiry has been sent. Our events team will be in touch shortly, usually within 24 hours. For anything
+        Your enquiry has been received. Our events team will be in touch shortly, usually within 24 hours. For anything
         urgent, call us on{" "}
         <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="text-brass underline underline-offset-4 hover:text-brass-dark">
           {phone}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ENQUIRY_FIRST_NAME, ENQUIRY_SENT_FLAG } from "@/components/private-dining-thank-you";
 
 type PrivateDiningEnquiryFormProps = {
@@ -28,10 +28,27 @@ const inputStyles =
 
 const labelStyles = "block font-mono text-xs text-white/85";
 
+// A UUID v4 per enquiry. A retry with exactly the same values resends it, so the server stores and
+// emails that enquiry only once; once any field changes it is a different enquiry with a new ID.
+// randomUUID needs a secure context and a recent browser; getRandomValues covers the rest. Without
+// either the request goes without one and the server makes its own.
+function createSubmissionId(): string | undefined {
+  const browserCrypto = globalThis.crypto;
+  if (typeof browserCrypto?.randomUUID === "function") return browserCrypto.randomUUID();
+  if (typeof browserCrypto?.getRandomValues !== "function") return undefined;
+  const bytes = browserCrypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProps) {
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  // The last attempt's exact values and the submission ID they were sent with.
+  const lastAttempt = useRef<{ values: string; submissionId: string | undefined } | null>(null);
   const router = useRouter();
 
   const phoneLink = (
@@ -46,6 +63,11 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
 
     // Read the values before the fieldset is disabled; disabled fields are left out of FormData.
     const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+    // Identical values: a retry of the same enquiry, same ID. Any field changed: a new ID, so a stored
+    // enquiry and its email always carry the values that were sent with that ID.
+    const values = JSON.stringify(payload);
+    if (lastAttempt.current?.values !== values) lastAttempt.current = { values, submissionId: createSubmissionId() };
+    const { submissionId } = lastAttempt.current;
     setStatus("sending");
     setFieldErrors({});
 
@@ -53,10 +75,11 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
       const response = await fetch("/api/private-dining-enquiry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, submissionId }),
       });
 
       if (!response.ok) {
+        // Includes 503 ENQUIRY_NOT_SAVED. The values stay in the form; retrying them unchanged reuses the submission ID.
         if (response.status === 400) {
           const result: { fieldErrors?: FieldErrors } = await response.json().catch(() => ({}));
           setFieldErrors(result.fieldErrors ?? {});
@@ -64,6 +87,9 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
         setStatus("error");
         return;
       }
+
+      // Saved. A later enquiry from this form is a new submission.
+      lastAttempt.current = null;
 
       // Hand the first name over in sessionStorage, never the URL, so no personal data reaches analytics.
       try {
@@ -75,6 +101,8 @@ export function PrivateDiningEnquiryForm({ phone }: PrivateDiningEnquiryFormProp
       // Status stays "sending" so the form remains locked while the thank-you page loads.
       router.push("/private-dining/thank-you");
     } catch {
+      // The server may have saved the enquiry before the connection was lost. Retrying the same values
+      // is safe: they carry the same submission ID, so the enquiry can't be stored or emailed twice.
       setStatus("error");
     }
   }
