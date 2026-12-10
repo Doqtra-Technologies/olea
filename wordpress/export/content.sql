@@ -53,7 +53,7 @@ CREATE TABLE `wp_posts` (
   KEY `post_parent` (`post_parent`),
   KEY `post_author` (`post_author`),
   KEY `type_status_author` (`post_type`,`post_status`,`post_author`)
-) ENGINE=InnoDB AUTO_INCREMENT=56 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=59 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -113,7 +113,10 @@ INSERT INTO `wp_posts` VALUES
 (52,0,'2026-11-24 16:11:09','2026-11-24 16:11:09','','Party Menu 1','','inherit','open','closed','','party-menu-1-2','','','2026-11-24 16:11:09','2026-11-24 16:11:09','',48,'http://localhost:8080/wp-content/uploads/2026/11/party-menu-1.pdf',0,'attachment','application/pdf',0),
 (53,0,'2026-11-24 16:11:09','2026-11-24 16:11:09','','Party Menu 2','','inherit','open','closed','','party-menu-2-2','','','2026-11-24 16:11:09','2026-11-24 16:11:09','',49,'http://localhost:8080/wp-content/uploads/2026/11/party-menu-2.pdf',0,'attachment','application/pdf',0),
 (54,0,'2026-11-26 00:28:07','2026-11-26 00:28:07','','Christmas menu','','inherit','open','closed','','christmas-menu','','','2026-11-26 00:28:07','2026-11-26 00:28:07','',22,'http://localhost:8080/wp-content/uploads/2026/11/christmas-menu.pdf',0,'attachment','application/pdf',0),
-(55,0,'2026-11-26 00:28:07','2026-11-26 00:28:07','','Gluten Free menu','','inherit','open','closed','','gluten-free-menu','','','2026-11-26 00:28:07','2026-11-26 00:28:07','',15,'http://localhost:8080/wp-content/uploads/2026/11/gluten-free-menu.pdf',0,'attachment','application/pdf',0);
+(55,0,'2026-11-26 00:28:07','2026-11-26 00:28:07','','Gluten Free menu','','inherit','open','closed','','gluten-free-menu','','','2026-11-26 00:28:07','2026-11-26 00:28:07','',15,'http://localhost:8080/wp-content/uploads/2026/11/gluten-free-menu.pdf',0,'attachment','application/pdf',0),
+(56,1,'2026-12-10 00:00:00','2026-12-10 00:00:00','<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">See the Covent Garden Christmas tree</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>The 50-foot Christmas tree makes a fitting first stop, particularly if you’re meeting guests arriving from different parts of London. Adorned with lights and baubles, the spruce is especially striking after dusk. Through 31 December, daily snow flurries take place by the tree between midday and 9 pm.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Browse the Apple Market and discover the Forest of Theatre</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>Step inside the Market Building to see the oversized bells and baubles suspended above the walkways. The Apple Market is well worth a visit if you’re looking for a distinctive gift, with antiques on Mondays and handcrafted pieces throughout the rest of the week.</p>\n<!-- /wp:paragraph -->\n<!-- wp:paragraph -->\n<p>While you’re there, take time to see the <strong>Forest of Theatre</strong>, a free installation of Christmas trees inspired by West End productions including <em>MAMMA MIA!</em>, <em>SIX</em> and <em>My Neighbour Totoro</em>. The display runs until 3 January 2027.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Discover Seven Dials and Neal’s Yard</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>As evening approaches, take a walk through the cobbled streets of Seven Dials beneath the festive lights. Turn into Neal’s Yard along the way to see its colourful façades tucked away in a small courtyard. Both are easily explored at a leisurely pace before dinner.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Step inside the Royal Opera House</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>For a closer look at Covent Garden’s theatrical heritage, the Royal Ballet and Opera offers guided tours of its landmark home. A 30-minute exhibition tour can fit comfortably around lunch, while families visiting from 13 December can look for <em>The Nutcracker</em> adventure tour, designed for children aged five to twelve.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Join us for festive dining at Olea Social</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>After a morning at the market or a walk beneath the lights, we invite you to settle in at Olea Social. Our festive menu begins with Mediterranean starters served to share, followed by each guest’s choice of main course and dessert. The shared first course leaves time to catch up over a drink as the first plates make their way around the table.</p>\n<!-- /wp:paragraph -->\n<!-- wp:paragraph -->\n<p>Whether you’re hosting an end-of-year lunch for colleagues or bringing family and friends together for dinner, we look forward to welcoming you to Olea Social this festive season.</p>\n<!-- /wp:paragraph -->','Christmas in Covent Garden','Explore the Covent Garden Christmas tree, the Apple Market and the Seven Dials lights, then settle in for festive Mediterranean dining at Olea Social.','publish','open','open','','christmas-in-covent-garden-things-to-do','','','2026-12-10 04:45:07','2026-12-10 04:45:07','',0,'http://localhost:3000/blog/christmas-in-covent-garden-things-to-do',0,'post','',0),
+(57,1,'2026-12-10 04:45:01','2026-12-10 04:45:01','','Christmas in Covent Garden','','inherit','open','closed','','christmas-in-covent-garden-2','','','2026-12-10 04:45:01','2026-12-10 04:45:01','',56,'http://localhost:8080/wp-content/uploads/2026/12/christmas-in-covent-garden.jpg',0,'attachment','image/jpeg',0),
+(58,1,'2026-12-10 04:45:02','2026-12-10 04:45:02','<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">See the Covent Garden Christmas tree</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>The 50-foot Christmas tree makes a fitting first stop, particularly if you’re meeting guests arriving from different parts of London. Adorned with lights and baubles, the spruce is especially striking after dusk. Through 31 December, daily snow flurries take place by the tree between midday and 9 pm.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Browse the Apple Market and discover the Forest of Theatre</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>Step inside the Market Building to see the oversized bells and baubles suspended above the walkways. The Apple Market is well worth a visit if you’re looking for a distinctive gift, with antiques on Mondays and handcrafted pieces throughout the rest of the week.</p>\n<!-- /wp:paragraph -->\n<!-- wp:paragraph -->\n<p>While you’re there, take time to see the <strong>Forest of Theatre</strong>, a free installation of Christmas trees inspired by West End productions including <em>MAMMA MIA!</em>, <em>SIX</em> and <em>My Neighbour Totoro</em>. The display runs until 3 January 2027.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Discover Seven Dials and Neal’s Yard</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>As evening approaches, take a walk through the cobbled streets of Seven Dials beneath the festive lights. Turn into Neal’s Yard along the way to see its colourful façades tucked away in a small courtyard. Both are easily explored at a leisurely pace before dinner.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Step inside the Royal Opera House</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>For a closer look at Covent Garden’s theatrical heritage, the Royal Ballet and Opera offers guided tours of its landmark home. A 30-minute exhibition tour can fit comfortably around lunch, while families visiting from 13 December can look for <em>The Nutcracker</em> adventure tour, designed for children aged five to twelve.</p>\n<!-- /wp:paragraph -->\n<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Join us for festive dining at Olea Social</h2>\n<!-- /wp:heading -->\n<!-- wp:paragraph -->\n<p>After a morning at the market or a walk beneath the lights, we invite you to settle in at Olea Social. Our festive menu begins with Mediterranean starters served to share, followed by each guest’s choice of main course and dessert. The shared first course leaves time to catch up over a drink as the first plates make their way around the table.</p>\n<!-- /wp:paragraph -->\n<!-- wp:paragraph -->\n<p>Whether you’re hosting an end-of-year lunch for colleagues or bringing family and friends together for dinner, we look forward to welcoming you to Olea Social this festive season.</p>\n<!-- /wp:paragraph -->','Christmas in Covent Garden','Explore the Covent Garden Christmas tree, the Apple Market and the Seven Dials lights, then settle in for festive Mediterranean dining at Olea Social.','inherit','closed','closed','','56-revision-v1','','','2026-12-10 04:45:02','2026-12-10 04:45:02','',56,'http://localhost:8080/?p=58',0,'revision','',0);
 /*!40000 ALTER TABLE `wp_posts` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -134,7 +137,7 @@ CREATE TABLE `wp_postmeta` (
   PRIMARY KEY (`meta_id`),
   KEY `post_id` (`post_id`),
   KEY `meta_key` (`meta_key`(191))
-) ENGINE=InnoDB AUTO_INCREMENT=3814 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=3831 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3901,7 +3904,23 @@ INSERT INTO `wp_postmeta` VALUES
 (3810,48,'columns',''),
 (3811,48,'_columns','field_olea_menu_columns'),
 (3812,49,'columns',''),
-(3813,49,'_columns','field_olea_menu_columns');
+(3813,49,'_columns','field_olea_menu_columns'),
+(3815,57,'_wp_attached_file','2026/12/christmas-in-covent-garden.jpg'),
+(3816,57,'_wp_attachment_metadata','a:6:{s:5:\"width\";i:1600;s:6:\"height\";i:2400;s:4:\"file\";s:38:\"2026/12/christmas-in-covent-garden.jpg\";s:8:\"filesize\";i:595526;s:5:\"sizes\";a:6:{s:6:\"medium\";a:5:{s:4:\"file\";s:38:\"christmas-in-covent-garden-200x300.jpg\";s:5:\"width\";i:200;s:6:\"height\";i:300;s:9:\"mime-type\";s:10:\"image/jpeg\";s:8:\"filesize\";i:18700;}s:5:\"large\";a:5:{s:4:\"file\";s:39:\"christmas-in-covent-garden-683x1024.jpg\";s:5:\"width\";i:683;s:6:\"height\";i:1024;s:9:\"mime-type\";s:10:\"image/jpeg\";s:8:\"filesize\";i:155438;}s:9:\"thumbnail\";a:5:{s:4:\"file\";s:38:\"christmas-in-covent-garden-150x150.jpg\";s:5:\"width\";i:150;s:6:\"height\";i:150;s:9:\"mime-type\";s:10:\"image/jpeg\";s:8:\"filesize\";i:8744;}s:12:\"medium_large\";a:5:{s:4:\"file\";s:39:\"christmas-in-covent-garden-768x1152.jpg\";s:5:\"width\";i:768;s:6:\"height\";i:1152;s:9:\"mime-type\";s:10:\"image/jpeg\";s:8:\"filesize\";i:188534;}s:9:\"1536x1536\";a:5:{s:4:\"file\";s:40:\"christmas-in-covent-garden-1024x1536.jpg\";s:5:\"width\";i:1024;s:6:\"height\";i:1536;s:9:\"mime-type\";s:10:\"image/jpeg\";s:8:\"filesize\";i:304816;}s:9:\"2048x2048\";a:5:{s:4:\"file\";s:40:\"christmas-in-covent-garden-1365x2048.jpg\";s:5:\"width\";i:1365;s:6:\"height\";i:2048;s:9:\"mime-type\";s:10:\"image/jpeg\";s:8:\"filesize\";i:489940;}}s:10:\"image_meta\";a:13:{s:8:\"aperture\";s:1:\"0\";s:6:\"credit\";s:0:\"\";s:6:\"camera\";s:0:\"\";s:7:\"caption\";s:0:\"\";s:17:\"created_timestamp\";s:1:\"0\";s:9:\"copyright\";s:0:\"\";s:12:\"focal_length\";s:1:\"0\";s:3:\"iso\";s:1:\"0\";s:13:\"shutter_speed\";s:1:\"0\";s:5:\"title\";s:0:\"\";s:11:\"orientation\";s:1:\"0\";s:8:\"keywords\";a:0:{}s:3:\"alt\";s:0:\"\";}}'),
+(3817,57,'_olea_checksum','7a6e2868691fb3403b51cd208d721933'),
+(3818,57,'_wp_attachment_image_alt','Olea Social dining room at Christmas, with a decorated tree beside a green velvet booth'),
+(3819,56,'_thumbnail_id','57'),
+(3820,56,'meta_title','Christmas in Covent Garden: Things to Do | Olea Social'),
+(3821,56,'_meta_title','field_olea_post_meta_title'),
+(3822,56,'intro','A festive lunch or dinner at Olea Social offers a wonderful occasion to spend time in Covent Garden. If you’re joining us this December, allow a little time before or after your reservation to explore the neighbourhood. From the Christmas tree and the Apple Market to the lights of Seven Dials, there is plenty to enjoy within a short walk of our restaurant.'),
+(3823,56,'_intro','field_olea_post_intro'),
+(3824,56,'outro','Reserve Your Festive Table at Olea Social'),
+(3825,56,'_outro','field_olea_post_outro'),
+(3826,56,'outro_href','https://www.opentable.co.uk/booking/restref/availability?lang=en-GB&correlationId=cb23b425-3861-4c8d-998e-2ef41d1075c5&restRef=334638&otSource=Restaurant%20website'),
+(3827,56,'_outro_href','field_olea_post_outro_href'),
+(3828,56,'_pingme','1'),
+(3829,56,'_encloseme','1'),
+(3830,56,'_olea_source','add-christmas-in-covent-garden');
 /*!40000 ALTER TABLE `wp_postmeta` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -3997,7 +4016,7 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `wp_term_taxonomy` WRITE;
 /*!40000 ALTER TABLE `wp_term_taxonomy` DISABLE KEYS */;
 INSERT INTO `wp_term_taxonomy` VALUES
-(1,1,'category','',0,2);
+(1,1,'category','',0,3);
 /*!40000 ALTER TABLE `wp_term_taxonomy` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -4028,7 +4047,8 @@ LOCK TABLES `wp_term_relationships` WRITE;
 /*!40000 ALTER TABLE `wp_term_relationships` DISABLE KEYS */;
 INSERT INTO `wp_term_relationships` VALUES
 (40,1,0),
-(42,1,0);
+(42,1,0),
+(56,1,0);
 /*!40000 ALTER TABLE `wp_term_relationships` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -4043,4 +4063,4 @@ SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
 
--- Dump completed on 2026-11-26  1:03:43
+-- Dump completed on 2026-12-10  4:50:41

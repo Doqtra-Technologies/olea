@@ -194,6 +194,57 @@ export type PostSource = {
 
 export const posts: PostSource[] = [
   {
+    // The client's text (December 2026). The WordPress copy has the show titles in italics and
+    // "Forest of Theatre" in bold; these built-in sections are plain text.
+    slug: "christmas-in-covent-garden-things-to-do",
+    title: "Christmas in Covent Garden",
+    metaTitle: "Christmas in Covent Garden: Things to Do | Olea Social",
+    excerpt:
+      "Explore the Covent Garden Christmas tree, the Apple Market and the Seven Dials lights, then settle in for festive Mediterranean dining at Olea Social.",
+    image: "/images/blog-christmas-in-covent-garden.jpg",
+    alt: "Olea Social dining room at Christmas, with a decorated tree beside a green velvet booth",
+    date: "2026-12-10",
+    intro: [
+      "A festive lunch or dinner at Olea Social offers a wonderful occasion to spend time in Covent Garden. If you’re joining us this December, allow a little time before or after your reservation to explore the neighbourhood. From the Christmas tree and the Apple Market to the lights of Seven Dials, there is plenty to enjoy within a short walk of our restaurant.",
+    ],
+    sections: [
+      {
+        heading: "See the Covent Garden Christmas tree",
+        body: [
+          "The 50-foot Christmas tree makes a fitting first stop, particularly if you’re meeting guests arriving from different parts of London. Adorned with lights and baubles, the spruce is especially striking after dusk. Through 31 December, daily snow flurries take place by the tree between midday and 9 pm.",
+        ],
+      },
+      {
+        heading: "Browse the Apple Market and discover the Forest of Theatre",
+        body: [
+          "Step inside the Market Building to see the oversized bells and baubles suspended above the walkways. The Apple Market is well worth a visit if you’re looking for a distinctive gift, with antiques on Mondays and handcrafted pieces throughout the rest of the week.",
+          "While you’re there, take time to see the Forest of Theatre, a free installation of Christmas trees inspired by West End productions including MAMMA MIA!, SIX and My Neighbour Totoro. The display runs until 3 January 2027.",
+        ],
+      },
+      {
+        heading: "Discover Seven Dials and Neal’s Yard",
+        body: [
+          "As evening approaches, take a walk through the cobbled streets of Seven Dials beneath the festive lights. Turn into Neal’s Yard along the way to see its colourful façades tucked away in a small courtyard. Both are easily explored at a leisurely pace before dinner.",
+        ],
+      },
+      {
+        heading: "Step inside the Royal Opera House",
+        body: [
+          "For a closer look at Covent Garden’s theatrical heritage, the Royal Ballet and Opera offers guided tours of its landmark home. A 30-minute exhibition tour can fit comfortably around lunch, while families visiting from 13 December can look for The Nutcracker adventure tour, designed for children aged five to twelve.",
+        ],
+      },
+      {
+        heading: "Join us for festive dining at Olea Social",
+        body: [
+          "After a morning at the market or a walk beneath the lights, we invite you to settle in at Olea Social. Our festive menu begins with Mediterranean starters served to share, followed by each guest’s choice of main course and dessert. The shared first course leaves time to catch up over a drink as the first plates make their way around the table.",
+          "Whether you’re hosting an end-of-year lunch for colleagues or bringing family and friends together for dinner, we look forward to welcoming you to Olea Social this festive season.",
+        ],
+      },
+    ],
+    outro: "Reserve Your Festive Table at Olea Social",
+    outroHref: site.bookingUrl,
+  },
+  {
     slug: "christmas-private-dining",
     title: "A Christmas to Remember in Our Private Dining Rooms",
     metaTitle: "Christmas Celebrations & Private Dining Rooms | Olea Social",
