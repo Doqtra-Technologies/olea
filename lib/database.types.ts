@@ -2,7 +2,8 @@
 // Update this file with every migration (or generate it: `npx supabase gen types typescript --project-id <staging ref>`).
 
 type NotificationStatus = "pending" | "sent" | "unconfirmed" | "failed";
-type NotificationProvider = "formsubmit" | "resend" | "postmark";
+// "formsubmit" and "postmark" remain valid in the database for historic rows; the app now writes only mailgun or resend.
+type NotificationProvider = "mailgun" | "resend" | "formsubmit" | "postmark";
 type TeamStatus = "new" | "contacted" | "booked" | "declined" | "spam";
 
 type EnquiryRow = {
