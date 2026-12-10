@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, afterEach, test } from "node:test";
 import { createRequire, Module } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -29,10 +29,22 @@ const fixture = {
   email: "customer@example.com", message: "A birthday dinner", website: "",
 };
 // Customer data that must never appear in a log line.
-const personalData = [fixture.lastName, fixture.mobile, fixture.email, fixture.message];
+const personalData = [`${fixture.firstName} ${fixture.lastName}`, fixture.lastName, fixture.mobile, fixture.email, fixture.message];
 const uuidV4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
-const formsubmitFlags = ["FORMSUBMIT_PRIMARY_ENABLED", "FORMSUBMIT_ACTIVATION_CONFIRMED", "FORMSUBMIT_ALLOW_NO_CAPTCHA"];
-const envNames = ["RESEND_API_KEY", ...formsubmitFlags, "SUPABASE_URL", "SUPABASE_SECRET_KEY", "ENQUIRY_FAULT", "VERCEL_ENV", "CRON_SECRET"];
+// Mailgun switched on and fully configured, as planned for production. Tests that need it off change one of these.
+const mailgunEnv = {
+  MAILGUN_PRIMARY_ENABLED: "true",
+  MAILGUN_API_KEY: "test-mailgun-key",
+  MAILGUN_DOMAIN: "notify.oleasocial.co.uk",
+  MAILGUN_API_BASE: "https://api.eu.mailgun.net",
+};
+const envNames = ["RESEND_API_KEY", ...Object.keys(mailgunEnv), "SUPABASE_URL", "SUPABASE_SECRET_KEY", "ENQUIRY_FAULT", "VERCEL_ENV", "CRON_SECRET"];
+const mailgunUrl = "https://api.eu.mailgun.net/v3/notify.oleasocial.co.uk/messages";
+const resendUrl = "https://api.resend.com/emails";
+// Text that a provider puts in a response body or an error message: it must never reach a log line.
+const providerSecret = "provider-body-secret";
+// Secrets that must never appear in a log line: both API keys, the encoded Mailgun credentials and provider text.
+const secrets = ["test-secret", "test-mailgun-key", Buffer.from("api:test-mailgun-key").toString("base64"), providerSecret];
 
 // In-memory stand-in for the Supabase client, covering only the calls lib/enquiry-store.ts makes. It keeps
 // submission_id unique (INSERT ... ON CONFLICT DO NOTHING) and runs the claim like the SQL function: a
@@ -147,10 +159,20 @@ function request(payload = fixture, ip = `test-${++requestNumber}`) {
     body: JSON.stringify({ submissionId: randomUUID(), ...payload }),
   });
 }
+// A provider request's body as an object: Mailgun gets multipart form fields, Resend a JSON string.
+function readBody(body) {
+  if (!(body instanceof FormData)) return JSON.parse(body);
+  const fields = {};
+  for (const [name, value] of body) {
+    assert.ok(!Object.hasOwn(fields, name), `Repeated form field ${name}`);
+    fields[name] = value;
+  }
+  return fields;
+}
 function providers(t, ...responses) {
   const handler = async (url, options) => {
     events.push("fetch");
-    calls.push({ url, ...options, body: JSON.parse(options.body) });
+    calls.push({ url, ...options, body: readBody(options.body), raw: options.body });
     const response = responses.shift();
     assert.ok(response, "Unexpected provider attempt");
     return typeof response === "function" ? response(options) : response;
@@ -163,11 +185,16 @@ function onlyRow() {
   return db.rows[0];
 }
 const storeLogs = (op) => logs.filter((entry) => entry.event === "enquiry_store" && entry.op === op);
+const emailLogs = () => logs.filter((entry) => entry.event === "enquiry_email").map((entry) => [entry.provider, entry.outcome]);
+const mailgunAccepted = () => json({ id: "<20261210143000.1.ABCDEF@notify.oleasocial.co.uk>", message: "Queued. Thank you." });
+// Mailgun's error bodies are JSON with a message; this one echoes customer data, as a real one could.
+const mailgunRejected = (status = 400) => json({ message: `${providerSecret} ${fixture.email}` }, status);
+const resendAccepted = () => json({ id: "resend-id" });
 beforeEach((t) => {
   savedEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
   for (const name of envNames) delete process.env[name];
   process.env.RESEND_API_KEY = "test-secret";
-  for (const name of formsubmitFlags) process.env[name] = "true";
+  Object.assign(process.env, mailgunEnv);
   calls = [];
   logs = [];
   events = [];
@@ -182,81 +209,145 @@ afterEach(() => {
   for (const entry of logs) {
     assert.match(entry.correlationId, /^[\da-f-]{36}$/);
     const line = JSON.stringify(entry);
-    for (const value of [...personalData, "test-secret", "Failing row"]) assert.ok(!line.includes(value), `A log line contains "${value}"`);
+    for (const value of [...personalData, ...secrets, "Failing row"]) assert.ok(!line.includes(value), `A log line contains "${value}"`);
   }
 });
 
-// Provider routing. Each check keeps its provider assertions; once saved, the customer always gets 200 and the
-// email outcome is recorded on the row instead.
+// Provider routing: Mailgun first; Resend only when Mailgun is off or explicitly rejects. Each check keeps its
+// provider assertions; once saved, the customer always gets 200 and the email outcome is recorded on the row.
 
-test("FormSubmit acceptance never calls Resend and only sends allowlisted fields", async (t) => {
-  providers(t, json({ success: "true" }));
+test("Mailgun acceptance sends one multipart request to the EU API with Basic auth and never calls Resend", async (t) => {
+  providers(t, mailgunAccepted());
   const submissionId = randomUUID();
-  const result = await POST(request({ ...fixture, submissionId, _cc: "attacker@example.com", _subject: "injected", _next: "https://evil.example", _captcha: "true", _webhook: "https://evil.example" }));
+  const result = await POST(request({ ...fixture, submissionId, cc: "attacker@example.com", "o:tag": "injected", "v:customer": "injected", "h:Bcc": "attacker@example.com" }));
   assert.equal(result.status, 200);
   assert.equal(calls.length, 1);
-  const primary = calls[0];
-  assert.equal(primary.url, "https://formsubmit.co/ajax/booking@oleasocial.co.uk");
-  assert.equal(primary.body._replyto, fixture.email);
-  assert.equal(primary.body._url, "https://www.oleasocial.co.uk/private-dining");
-  assert.equal(primary.body._captcha, "false");
-  assert.equal(primary.body._subject, "Private dining enquiry from Test Customer");
-  for (const control of ["_cc", "_next", "_webhook"]) assert.ok(!(control in primary.body));
+  const [mailgun] = calls;
+  assert.equal(mailgun.url, mailgunUrl);
+  assert.equal(mailgun.method, "POST");
+  assert.equal(mailgun.redirect, "error");
+  assert.equal(mailgun.cache, "no-store");
+  assert.ok(mailgun.signal instanceof AbortSignal);
+  assert.deepEqual(mailgun.headers, {
+    Accept: "application/json",
+    Authorization: `Basic ${Buffer.from("api:test-mailgun-key").toString("base64")}`,
+  });
+  // No hand-set Content-Type: fetch writes the form's multipart boundary into it.
+  assert.ok(mailgun.raw instanceof FormData);
+  assert.match(new Request(mailgun.url, { method: "POST", body: mailgun.raw }).headers.get("content-type"), /^multipart\/form-data; boundary=/);
+  // Exactly these fields: nothing from the request body, and no o:tag or v: variables carrying customer data.
+  assert.deepEqual(mailgun.body, {
+    from: "Olea Social <bookings@notify.oleasocial.co.uk>",
+    to: "booking@oleasocial.co.uk",
+    subject: "Private dining enquiry from Test Customer",
+    text: mailgun.body.text,
+    "h:Reply-To": fixture.email,
+    "o:tracking": "no",
+    "o:tracking-clicks": "no",
+    "o:tracking-opens": "no",
+  });
   for (const name of Object.keys(fixture).filter((name) => name !== "website")) {
-    assert.ok(primary.body.message.includes(fixture[name]), `Missing ${name}`);
+    assert.ok(mailgun.body.text.includes(fixture[name]), `Missing ${name}`);
   }
-  assert.ok(primary.signal instanceof AbortSignal);
-  assert.ok(!JSON.stringify(primary.body).includes(submissionId));
+  assert.ok(!JSON.stringify(mailgun.body).includes(submissionId));
   const row = onlyRow();
   assert.equal(row.submission_id, submissionId);
   assert.equal(row.notification_status, "sent");
-  assert.equal(row.notification_provider, "formsubmit");
+  assert.equal(row.notification_provider, "mailgun");
   assert.ok(row.notified_at);
-  for (const control of ["_cc", "_subject", "_next", "_captcha", "_webhook", "website"]) assert.ok(!(control in row));
+  for (const control of ["cc", "o:tag", "v:customer", "h:Bcc", "website"]) assert.ok(!(control in row));
+  assert.deepEqual(emailLogs(), [["mailgun", "accepted"]]);
 });
 
-test("explicit FormSubmit rejection uses Resend fallback", async (t) => {
-  providers(t, json({ success: "false" }), json({ id: "resend-id" }));
+test("the US Mailgun host is used when MAILGUN_API_BASE names it", async (t) => {
+  process.env.MAILGUN_API_BASE = "https://api.mailgun.net";
+  providers(t, mailgunAccepted());
   assert.equal((await POST(request())).status, 200);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].url, "https://api.resend.com/emails");
-  assert.equal(calls[1].body.to[0], "booking@oleasocial.co.uk");
-  assert.equal(calls[1].body.reply_to, fixture.email);
-  assert.equal(logs.filter((entry) => entry.event === "enquiry_email")[0].correlationId, logs.filter((entry) => entry.event === "enquiry_email")[1].correlationId);
+  assert.deepEqual(calls.map((call) => call.url), ["https://api.mailgun.net/v3/notify.oleasocial.co.uk/messages"]);
+  assert.equal(onlyRow().notification_provider, "mailgun");
+});
+
+test("explicit Mailgun rejection uses the Resend fallback, which still sends JSON", async (t) => {
+  providers(t, mailgunRejected(), resendAccepted());
+  assert.equal((await POST(request())).status, 200);
+  assert.deepEqual(calls.map((call) => call.url), [mailgunUrl, resendUrl]);
+  const [, resend] = calls;
+  assert.deepEqual(resend.headers, { "Content-Type": "application/json", Accept: "application/json", Authorization: "Bearer test-secret" });
+  assert.equal(typeof resend.raw, "string");
+  assert.deepEqual(resend.body, {
+    from: "Olea Social <bookings@mail.oleasocial.co.uk>",
+    to: ["booking@oleasocial.co.uk"],
+    reply_to: fixture.email,
+    subject: "Private dining enquiry from Test Customer",
+    text: calls[0].body.text,
+  });
+  const [first, second] = logs.filter((entry) => entry.event === "enquiry_email");
+  assert.equal(first.correlationId, second.correlationId);
+  assert.deepEqual(emailLogs(), [["mailgun", "rejected"], ["resend", "accepted"]]);
   assert.equal(onlyRow().notification_status, "sent");
   assert.equal(onlyRow().notification_provider, "resend");
 });
 
-for (const name of formsubmitFlags) {
-  test(`FormSubmit requires explicit ${name} opt-in; Resend remains available`, async (t) => {
-    delete process.env[name];
-    providers(t, json({ id: "resend-id" }));
+for (const flag of [undefined, "false", "", "TRUE", "1", "yes", " true"]) {
+  test(`MAILGUN_PRIMARY_ENABLED=${JSON.stringify(flag) ?? "unset"} makes no Mailgun request and sends through Resend`, async (t) => {
+    if (flag === undefined) delete process.env.MAILGUN_PRIMARY_ENABLED; else process.env.MAILGUN_PRIMARY_ENABLED = flag;
+    providers(t, resendAccepted());
     assert.equal((await POST(request())).status, 200);
-    assert.equal(calls.length, 1);
-    assert.match(calls[0].url, /api.resend.com/);
+    assert.deepEqual(calls.map((call) => call.url), [resendUrl]);
+    assert.deepEqual(emailLogs(), [["mailgun", "unavailable"], ["resend", "accepted"]]);
+    assert.equal(onlyRow().notification_status, "sent");
     assert.equal(onlyRow().notification_provider, "resend");
   });
 }
 
-test("missing Resend key does not prevent primary success", async (t) => {
+for (const [name, value] of [
+  ["MAILGUN_API_KEY", undefined],
+  ["MAILGUN_API_KEY", "   "],
+  ["MAILGUN_DOMAIN", undefined],
+  ["MAILGUN_DOMAIN", "notify"],
+  ["MAILGUN_DOMAIN", "notify.oleasocial.co.uk/../../v4/domains"],
+  ["MAILGUN_DOMAIN", "notify.oleasocial.co.uk?x=1"],
+  ["MAILGUN_API_BASE", undefined],
+  ["MAILGUN_API_BASE", ""],
+  ["MAILGUN_API_BASE", "https://api.eu.mailgun.net/"],
+  ["MAILGUN_API_BASE", "http://api.eu.mailgun.net"],
+  ["MAILGUN_API_BASE", " https://api.eu.mailgun.net"],
+  ["MAILGUN_API_BASE", "https://api.eu.mailgun.net.example.com"],
+  ["MAILGUN_API_BASE", "https://api.au.mailgun.net"],
+  ["MAILGUN_API_BASE", "https://example.com"],
+]) {
+  test(`Mailgun is not configured when ${name} is ${JSON.stringify(value) ?? "missing"}: no Mailgun request, Resend is used`, async (t) => {
+    if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    providers(t, resendAccepted());
+    assert.equal((await POST(request())).status, 200);
+    assert.deepEqual(calls.map((call) => call.url), [resendUrl]);
+    assert.deepEqual(emailLogs(), [["mailgun", "unavailable"], ["resend", "accepted"]]);
+    assert.equal(onlyRow().notification_provider, "resend");
+  });
+}
+
+test("missing Resend key does not prevent Mailgun success", async (t) => {
   delete process.env.RESEND_API_KEY;
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   assert.equal((await POST(request())).status, 200);
   assert.equal(calls.length, 1);
   assert.equal(onlyRow().notification_status, "sent");
+  assert.equal(onlyRow().notification_provider, "mailgun");
 });
 
 test("both providers reject: the customer still gets 200 and the row is failed", async (t) => {
-  providers(t, json({ success: false }), json({}, 403));
+  providers(t, mailgunRejected(), json({}, 403));
   assert.equal((await POST(request())).status, 200);
   assert.equal(calls.length, 2);
+  assert.deepEqual(emailLogs(), [["mailgun", "rejected"], ["resend", "rejected"]]);
   assert.equal(onlyRow().notification_status, "failed");
+  assert.equal(onlyRow().notification_provider, "resend");
   assert.equal(onlyRow().notified_at, null);
 });
 
 test("no configuration fails without contacting providers: 200 and a failed row", async () => {
   delete process.env.RESEND_API_KEY;
-  delete process.env.FORMSUBMIT_PRIMARY_ENABLED;
+  delete process.env.MAILGUN_PRIMARY_ENABLED;
   assert.equal((await POST(request())).status, 200);
   assert.equal(calls.length, 0);
   assert.equal(onlyRow().notification_status, "failed");
@@ -275,44 +366,81 @@ test("invalid fields, malformed JSON and honeypot never contact providers or sav
 
 test("sixth valid submission from an IP is locally rate limited and not saved", async (t) => {
   const ip = `limited-${++requestNumber}`;
-  providers(t, ...Array.from({ length: 5 }, () => json({ success: true })));
+  providers(t, ...Array.from({ length: 5 }, () => mailgunAccepted()));
   for (let i = 0; i < 5; i++) assert.equal((await POST(request(fixture, ip))).status, 200);
   assert.equal((await POST(request(fixture, ip))).status, 429);
   assert.equal(calls.length, 5);
   assert.equal(db.rows.length, 5);
 });
 
-for (const status of [408, 409, 500, 503]) {
-  test(`ambiguous primary HTTP ${status} does not send a duplicate through fallback`, async (t) => {
-    providers(t, json({}, status));
+// 420 is Mailgun's recipient rate limit and 404 an unknown domain (e.g. the wrong region's host).
+for (const status of [400, 401, 403, 404, 420, 429]) {
+  test(`Mailgun HTTP ${status} is an explicit rejection: Resend is tried once and its result is recorded`, async (t) => {
+    providers(t, mailgunRejected(status), resendAccepted());
+    assert.equal((await POST(request())).status, 200);
+    assert.deepEqual(calls.map((call) => call.url), [mailgunUrl, resendUrl]);
+    assert.deepEqual(emailLogs(), [["mailgun", "rejected"], ["resend", "accepted"]]);
+    assert.equal(logs.find((entry) => entry.event === "enquiry_email").status, status);
+    assert.equal(onlyRow().notification_status, "sent");
+    assert.equal(onlyRow().notification_provider, "resend");
+  });
+}
+
+for (const status of [408, 409, 500, 502, 503, 504]) {
+  test(`ambiguous Mailgun HTTP ${status} does not send a duplicate through Resend`, async (t) => {
+    providers(t, json({ message: providerSecret }, status));
     const result = await POST(request());
     assert.equal(result.status, 200);
     assert.equal(onlyRow().notification_status, "unconfirmed");
-    assert.equal(onlyRow().notification_provider, "formsubmit");
-    assert.equal(calls.length, 1);
+    assert.equal(onlyRow().notification_provider, "mailgun");
+    assert.deepEqual(calls.map((call) => call.url), [mailgunUrl]);
   });
 }
 
-for (const response of [() => new Response("<html>gateway</html>"), () => json({}), () => json(null), () => json({ success: "yes" })]) {
-  test("malformed primary success is unconfirmed and skips fallback", async (t) => {
+for (const [label, response] of [
+  ["no id", () => json({ message: "Queued. Thank you." })],
+  ["an empty id", () => json({ id: "  ", message: "Queued. Thank you." })],
+  ["a numeric id", () => json({ id: 42 })],
+  ["a null body", () => json(null)],
+  ["a JSON string", () => json("Queued")],
+  ["a non-JSON body", () => new Response(`<html>${providerSecret}</html>`)],
+  ["HTTP 202 and no id", () => json({}, 202)],
+]) {
+  test(`Mailgun success with ${label} is unconfirmed and skips Resend`, async (t) => {
     providers(t, response());
     assert.equal((await POST(request())).status, 200);
     assert.equal(onlyRow().notification_status, "unconfirmed");
+    assert.equal(onlyRow().notification_provider, "mailgun");
     assert.equal(calls.length, 1);
   });
 }
 
-test("network failure is unconfirmed and does not retry", async (t) => {
-  providers(t, () => { throw new Error("network failure with sensitive data"); });
+test("a Mailgun network failure is unconfirmed and does not retry or fall back", async (t) => {
+  providers(t, () => { throw new TypeError(`fetch failed: ${providerSecret} ${fixture.email}`); });
   assert.equal((await POST(request())).status, 200);
   assert.equal(onlyRow().notification_status, "unconfirmed");
+  assert.equal(onlyRow().notification_provider, "mailgun");
   assert.equal(calls.length, 1);
 });
 
-for (const provider of ["resend", "formsubmit"]) {
+// With redirect: "error", fetch rejects a redirect; a 3xx answer that does arrive is treated the same way.
+for (const [label, response] of [
+  ["rejected by fetch", (options) => { assert.equal(options.redirect, "error"); throw new TypeError("fetch failed: redirect"); }],
+  ["answered as 302", () => new Response(null, { status: 302, headers: { location: "https://example.com/" } })],
+]) {
+  test(`a Mailgun redirect (${label}) is unconfirmed and skips Resend`, async (t) => {
+    providers(t, response);
+    assert.equal((await POST(request())).status, 200);
+    assert.equal(onlyRow().notification_status, "unconfirmed");
+    assert.equal(onlyRow().notification_provider, "mailgun");
+    assert.equal(calls.length, 1);
+  });
+}
+
+for (const provider of ["resend", "mailgun"]) {
   for (const phase of ["headers", "body"]) {
-    test(`${provider} timeout during ${phase} is bounded and unconfirmed`, async (t) => {
-      if (provider === "resend") delete process.env.FORMSUBMIT_PRIMARY_ENABLED;
+    test(`${provider} timeout during ${phase} is bounded at 8s and unconfirmed`, async (t) => {
+      if (provider === "resend") delete process.env.MAILGUN_PRIMARY_ENABLED;
       t.mock.timers.enable({ apis: ["setTimeout"] });
       const started = Promise.withResolvers();
       providers(t, ({ signal }) => {
@@ -324,7 +452,9 @@ for (const provider of ["resend", "formsubmit"]) {
       });
       const operation = POST(request());
       await started.promise;
-      t.mock.timers.tick(8_000);
+      t.mock.timers.tick(7_999);
+      assert.ok(!calls[0].signal.aborted, "still waiting just before the deadline");
+      t.mock.timers.tick(1);
       const result = await operation;
       assert.equal(result.status, 200);
       assert.equal(onlyRow().notification_status, "unconfirmed");
@@ -335,28 +465,56 @@ for (const provider of ["resend", "formsubmit"]) {
   }
 }
 
-for (const data of [{ success: false }, { success: "false" }, { success: true, message: "This form needs activation" }]) {
-  test(`FormSubmit rejection uses fallback: ${JSON.stringify(data)}`, async (t) => {
-    providers(t, json(data), json({ id: "fallback-id" }));
-    assert.equal((await POST(request())).status, 200);
-    assert.equal(calls.length, 2);
-    assert.equal(onlyRow().notification_status, "sent");
-  });
-}
-
 for (const response of [() => new Response("<html>error</html>"), () => json({}), () => json({}, 503)]) {
   test("malformed or failed Resend response never reports acceptance", async (t) => {
-    providers(t, json({ success: false }), response());
+    providers(t, mailgunRejected(), response());
     assert.equal((await POST(request())).status, 200);
     assert.equal(calls.length, 2);
     assert.equal(onlyRow().notification_status, "unconfirmed");
+    assert.equal(onlyRow().notification_provider, "resend");
   });
 }
+
+// sendEnquiryEmail on its own: the result names the provider whose attempt decided the outcome.
+const { sendEnquiryEmail } = compile(resolve("lib/enquiry-email.ts"));
+const sampleEmail = { subject: "Private dining enquiry from Test Customer", replyTo: fixture.email, text: "Synthetic enquiry text" };
+
+for (const [label, responses, expected] of [
+  ["Mailgun accepts", [mailgunAccepted], { outcome: "accepted", provider: "mailgun" }],
+  ["Mailgun is uncertain", [() => json({}, 500)], { outcome: "unknown", provider: "mailgun" }],
+  ["Mailgun rejects, Resend accepts", [mailgunRejected, resendAccepted], { outcome: "accepted", provider: "resend" }],
+  ["Mailgun rejects, Resend is uncertain", [mailgunRejected, () => json({}, 500)], { outcome: "unknown", provider: "resend" }],
+  ["both reject", [mailgunRejected, () => json({}, 422)], { outcome: "rejected", provider: "resend" }],
+]) {
+  test(`sendEnquiryEmail when ${label}: ${expected.outcome} / ${expected.provider}`, async (t) => {
+    providers(t, ...responses.map((response) => response()));
+    assert.deepEqual(await sendEnquiryEmail(sampleEmail, randomUUID()), expected);
+    assert.equal(calls.length, responses.length);
+  });
+}
+
+test("a line break in the customer's name cannot add a header to the Mailgun message", async (t) => {
+  providers(t, mailgunAccepted());
+  await sendEnquiryEmail({ ...sampleEmail, subject: "Private dining enquiry from Test\r\nBcc: attacker@example.com" }, randomUUID());
+  assert.equal(calls[0].body.subject, "Private dining enquiry from Test Bcc: attacker@example.com");
+  assert.ok(!Object.keys(calls[0].body).some((name) => /bcc/i.test(name)));
+});
+
+test("email log lines hold only provider, outcome, status, correlation ID and fault", async (t) => {
+  providers(t, mailgunRejected(403), () => { throw new Error(`${providerSecret} ${fixture.email} test-secret`); });
+  assert.equal((await POST(request())).status, 200);
+  const entries = logs.filter((entry) => entry.event === "enquiry_email");
+  assert.equal(entries.length, 2);
+  const allowed = new Set(["event", "provider", "outcome", "correlationId", "status", "fault"]);
+  for (const entry of entries) for (const key of Object.keys(entry)) assert.ok(allowed.has(key), `Unexpected log field ${key}`);
+  assert.deepEqual(entries.map((entry) => [entry.provider, entry.outcome, entry.status]), [["mailgun", "rejected", 403], ["resend", "unknown", undefined]]);
+  // The afterEach check also scans every line for customer data, both API keys and provider response text.
+});
 
 // Storage: save first, record the outcome, one email per submission.
 
 test("the enquiry is saved before any provider is contacted", async (t) => {
-  providers(t, json({ success: "true" }));
+  providers(t, mailgunAccepted());
   assert.equal((await POST(request())).status, 200);
   assert.deepEqual(events, ["saveEnquiry", "claimSend", "fetch", "markNotification"]);
   assert.deepEqual(db.calls, ["insert", "claim", "mark"]);
@@ -371,7 +529,7 @@ test("the enquiry is saved before any provider is contacted", async (t) => {
 });
 
 test("an empty mobile and message are stored as null", async (t) => {
-  providers(t, json({ success: "true" }));
+  providers(t, mailgunAccepted());
   assert.equal((await POST(request({ ...fixture, mobile: "", message: "" }))).status, 200);
   assert.equal(onlyRow().mobile, null);
   assert.equal(onlyRow().message, null);
@@ -401,11 +559,11 @@ test("an unconfigured store reports a save error without touching the database o
 
 test("each email outcome is recorded as the matching notification status", async (t) => {
   const cases = [
-    { setup: () => providers(t, json({ success: true })), status: "sent", provider: "formsubmit" },
-    { setup: () => providers(t, json({ success: false }), json({ id: "resend-id" })), status: "sent", provider: "resend" },
-    { setup: () => providers(t, json({}, 500)), status: "unconfirmed", provider: "formsubmit" },
-    { setup: () => providers(t, json({ success: false }), json({}, 422)), status: "failed", provider: "resend" },
-    { setup: () => { delete process.env.RESEND_API_KEY; providers(t, json({ success: false })); }, status: "failed", provider: "resend" },
+    { setup: () => providers(t, mailgunAccepted()), status: "sent", provider: "mailgun" },
+    { setup: () => providers(t, mailgunRejected(), resendAccepted()), status: "sent", provider: "resend" },
+    { setup: () => providers(t, json({}, 500)), status: "unconfirmed", provider: "mailgun" },
+    { setup: () => providers(t, mailgunRejected(), json({}, 422)), status: "failed", provider: "resend" },
+    { setup: () => { delete process.env.RESEND_API_KEY; providers(t, mailgunRejected()); }, status: "failed", provider: "resend" },
   ];
   for (const { setup, status, provider } of cases) {
     process.env.RESEND_API_KEY = "test-secret";
@@ -420,7 +578,7 @@ test("each email outcome is recorded as the matching notification status", async
 });
 
 test("if recording the result fails the customer still gets 200 and the row stays pending", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   db.script.mark = "error";
   assert.equal((await POST(request())).status, 200);
   assert.equal(calls.length, 1);
@@ -439,7 +597,7 @@ test("if the claim fails nothing is sent and the row stays pending and unclaimed
 });
 
 test("a repeated submissionId is saved once and emailed once", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   const payload = { ...fixture, submissionId: randomUUID() };
   assert.equal((await POST(request(payload))).status, 200);
   const second = await POST(request(payload));
@@ -469,7 +627,7 @@ test("a duplicate claimed under 2 minutes ago is left to the request already sen
 });
 
 test("a retry on an unclaimed pending row claims it and sends once", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   const row = db.seed();
   assert.equal((await POST(request({ ...fixture, submissionId: row.submission_id }))).status, 200);
   assert.equal((await POST(request({ ...fixture, submissionId: row.submission_id }))).status, 200);
@@ -478,7 +636,7 @@ test("a retry on an unclaimed pending row claims it and sends once", async (t) =
 });
 
 test("a pending row whose claim is over 2 minutes old is claimed again and sent once", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   const row = db.seed({ send_claimed_at: new Date(Date.now() - 180_000).toISOString() });
   assert.equal((await POST(request({ ...fixture, submissionId: row.submission_id }))).status, 200);
   assert.equal(calls.length, 1);
@@ -486,7 +644,7 @@ test("a pending row whose claim is over 2 minutes old is claimed again and sent 
 });
 
 test("two retries at the same moment send exactly one email", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   const row = db.seed();
   const payload = { ...fixture, submissionId: row.submission_id };
   const results = await Promise.all([POST(request(payload)), POST(request(payload))]);
@@ -497,7 +655,7 @@ test("two retries at the same moment send exactly one email", async (t) => {
 });
 
 test("a double submit of a new enquiry stores one row and sends one email", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   const payload = { ...fixture, submissionId: randomUUID() };
   const results = await Promise.all([POST(request(payload)), POST(request(payload))]);
   assert.deepEqual(results.map((result) => result.status), [200, 200]);
@@ -507,7 +665,7 @@ test("a double submit of a new enquiry stores one row and sends one email", asyn
 
 test("an insert that times out after writing the row is recovered and sent once", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   db.script.insert = "write-then-hang";
   db.started.insert = Promise.withResolvers();
   const operation = POST(request());
@@ -545,14 +703,14 @@ test("a server error on insert is re-checked before answering 503", async () => 
 });
 
 test("a missing submissionId is generated on the server", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   assert.equal((await POST(request({ ...fixture, submissionId: undefined }))).status, 200);
   assert.match(onlyRow().submission_id, uuidV4);
   assert.equal(logs.find((entry) => entry.event === "enquiry_received").submissionIdFrom, "server");
 });
 
 test("a submissionId sent in upper case is stored in lower case", async (t) => {
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   const submissionId = randomUUID();
   assert.equal((await POST(request({ ...fixture, submissionId: submissionId.toUpperCase() }))).status, 200);
   assert.equal(onlyRow().submission_id, submissionId);
@@ -569,28 +727,29 @@ for (const submissionId of ["not-a-uuid", 12345, null, "6ba7b810-9dad-11d1-80b4-
 
 // Fault injection (ENQUIRY_FAULT) for local and staging checks. A simulated failure contacts no provider or database.
 
-test("ENQUIRY_FAULT=formsubmit_reject skips FormSubmit and falls back to Resend", async (t) => {
-  process.env.ENQUIRY_FAULT = "formsubmit_reject";
-  providers(t, json({ id: "resend-id" }));
+test("ENQUIRY_FAULT=mailgun_reject skips Mailgun and falls back to Resend", async (t) => {
+  process.env.ENQUIRY_FAULT = "mailgun_reject";
+  providers(t, resendAccepted());
   assert.equal((await POST(request())).status, 200);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://api.resend.com/emails");
+  assert.deepEqual(calls.map((call) => call.url), [resendUrl]);
   assert.equal(onlyRow().notification_status, "sent");
   assert.equal(onlyRow().notification_provider, "resend");
-  assert.equal(logs.find((entry) => entry.event === "enquiry_email").fault, "formsubmit_reject");
+  assert.equal(logs.find((entry) => entry.event === "enquiry_email").fault, "mailgun_reject");
+  assert.deepEqual(emailLogs(), [["mailgun", "rejected"], ["resend", "accepted"]]);
 });
 
-test("ENQUIRY_FAULT=formsubmit_timeout is unconfirmed and sends nothing else", async () => {
-  process.env.ENQUIRY_FAULT = "formsubmit_timeout";
+test("ENQUIRY_FAULT=mailgun_timeout is unconfirmed and sends nothing else", async () => {
+  process.env.ENQUIRY_FAULT = "mailgun_timeout";
   assert.equal((await POST(request())).status, 200);
   assert.equal(calls.length, 0);
   assert.equal(onlyRow().notification_status, "unconfirmed");
-  assert.equal(onlyRow().notification_provider, "formsubmit");
+  assert.equal(onlyRow().notification_provider, "mailgun");
+  assert.equal(logs.find((entry) => entry.event === "enquiry_email").fault, "mailgun_timeout");
 });
 
-test("ENQUIRY_FAULT=resend_fail with FormSubmit off records a failed email", async () => {
+test("ENQUIRY_FAULT=resend_fail with Mailgun off records a failed email", async () => {
   process.env.ENQUIRY_FAULT = "resend_fail";
-  for (const name of formsubmitFlags) process.env[name] = "false";
+  process.env.MAILGUN_PRIMARY_ENABLED = "false";
   assert.equal((await POST(request())).status, 200);
   assert.equal(calls.length, 0);
   assert.equal(onlyRow().notification_status, "failed");
@@ -611,7 +770,7 @@ for (const vercelEnv of [undefined, "preview", "development"]) {
 
 test("ENQUIRY_FAULT=mark_fail answers 200 and leaves the row pending", async (t) => {
   process.env.ENQUIRY_FAULT = "mark_fail";
-  providers(t, json({ success: true }));
+  providers(t, mailgunAccepted());
   assert.equal((await POST(request())).status, 200);
   assert.equal(calls.length, 1);
   assert.deepEqual(db.calls, ["insert", "claim"]);
@@ -619,30 +778,34 @@ test("ENQUIRY_FAULT=mark_fail answers 200 and leaves the row pending", async (t)
   assert.ok(onlyRow().send_claimed_at);
 });
 
-for (const fault of ["formsubmit_reject", "formsubmit_timeout", "resend_fail", "db_fail", "mark_fail"]) {
+for (const fault of ["mailgun_reject", "mailgun_timeout", "resend_fail", "db_fail", "mark_fail"]) {
   test(`ENQUIRY_FAULT=${fault} has no effect when VERCEL_ENV is production`, async (t) => {
     process.env.ENQUIRY_FAULT = fault;
     process.env.VERCEL_ENV = "production";
-    // resend_fail only matters when Resend is used, so FormSubmit is off for that case.
+    // resend_fail only matters when Resend is used, so Mailgun is off for that case.
     const viaResend = fault === "resend_fail";
-    if (viaResend) for (const name of formsubmitFlags) process.env[name] = "false";
-    providers(t, json(viaResend ? { id: "resend-id" } : { success: true }));
+    if (viaResend) process.env.MAILGUN_PRIMARY_ENABLED = "false";
+    providers(t, viaResend ? resendAccepted() : mailgunAccepted());
     assert.equal((await POST(request())).status, 200);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, viaResend ? "https://api.resend.com/emails" : "https://formsubmit.co/ajax/booking@oleasocial.co.uk");
+    assert.equal(calls[0].url, viaResend ? resendUrl : mailgunUrl);
     assert.deepEqual(db.calls, ["insert", "claim", "mark"]);
     assert.equal(onlyRow().notification_status, "sent");
     assert.ok(logs.every((entry) => !entry.fault && !String(entry.reason).startsWith("fault_")));
   });
 }
 
-test("an unknown ENQUIRY_FAULT value is ignored", async (t) => {
-  process.env.ENQUIRY_FAULT = "everything";
-  providers(t, json({ success: true }));
-  assert.equal((await POST(request())).status, 200);
-  assert.equal(calls.length, 1);
-  assert.equal(onlyRow().notification_status, "sent");
-});
+// The FormSubmit fault names were removed with FormSubmit; like any unknown value they now do nothing.
+for (const fault of ["everything", "formsubmit_reject", "formsubmit_timeout"]) {
+  test(`an unknown ENQUIRY_FAULT value (${fault}) is ignored`, async (t) => {
+    process.env.ENQUIRY_FAULT = fault;
+    providers(t, mailgunAccepted());
+    assert.equal((await POST(request())).status, 200);
+    assert.deepEqual(calls.map((call) => call.url), [mailgunUrl]);
+    assert.equal(onlyRow().notification_status, "sent");
+    assert.ok(logs.every((entry) => !entry.fault));
+  });
+}
 
 // Server-only configuration.
 
@@ -681,7 +844,7 @@ for (const [url, key] of [[undefined, "sb_secret_test-value"], ["https://staging
 test("enquiry storage stays server-only and never uses a publishable or public key", () => {
   const admin = readFileSync(resolve("lib/supabase-admin.ts"), "utf8");
   assert.match(admin, /^import "server-only";/);
-  for (const file of ["lib/supabase-admin.ts", "lib/enquiry-store.ts", "app/api/private-dining-enquiry/route.ts", "app/api/cron/keepalive/route.ts"]) {
+  for (const file of ["lib/supabase-admin.ts", "lib/enquiry-store.ts", "lib/enquiry-email.ts", "app/api/private-dining-enquiry/route.ts", "app/api/cron/keepalive/route.ts"]) {
     assert.doesNotMatch(readFileSync(resolve(file), "utf8"), /NEXT_PUBLIC_|SUPABASE_PUBLISHABLE_KEY|SUPABASE_ANON_KEY/, file);
   }
   for (const file of ["components/private-dining-enquiry-form.tsx", "components/private-dining-thank-you.tsx"]) {
@@ -699,6 +862,31 @@ test("the migration keeps enquiries server-only and claims with a conditional up
   assert.match(sql, /revoke all on function public\.claim_private_dining_enquiry_send\(uuid\) from public, anon, authenticated;/);
   assert.match(sql, /set send_claimed_at = now\(\) where id = p_id and notification_status = 'pending' and \(send_claimed_at is null or send_claimed_at < now\(\) - interval '2 minutes'\)/);
   assert.match(sql, /submission_id uuid not null unique/);
+});
+
+test("the provider migration allows mailgun, keeps historic providers and comes after the applied migration", () => {
+  const files = readdirSync(resolve("supabase/migrations")).sort();
+  assert.deepEqual(files, ["20261209210146_private_dining_enquiries.sql", "20261210143227_notification_provider_mailgun.sql"]);
+  const sql = readFileSync(resolve(`supabase/migrations/${files[1]}`), "utf8").replace(/--.*$/gm, "").replace(/\s+/g, " ");
+  assert.match(sql, /alter table public\.private_dining_enquiries drop constraint if exists private_dining_enquiries_notification_provider_check;/);
+  assert.match(sql, /add constraint private_dining_enquiries_notification_provider_check check \(notification_provider in \('mailgun', 'resend', 'formsubmit', 'postmark'\)\);/);
+  // Every provider the app can record must be allowed, or recording it fails and the row stays pending.
+  const providerType = readFileSync(resolve("lib/enquiry-email.ts"), "utf8").match(/export type Provider = ([^;]+);/)[1];
+  for (const provider of providerType.match(/"[^"]+"/g).map((value) => JSON.parse(value))) {
+    assert.ok(sql.includes(`'${provider}'`), `the migration must allow ${provider}`);
+  }
+  // The applied migration is unchanged: it still declares the original inline CHECK.
+  const original = readFileSync(resolve(`supabase/migrations/${files[0]}`), "utf8");
+  assert.match(original, /notification_provider text check \(notification_provider in \('formsubmit', 'resend', 'postmark'\)\),/);
+});
+
+test("FormSubmit is gone from the email path and its settings, and Mailgun settings are server-only", () => {
+  for (const file of ["lib/enquiry-email.ts", "lib/enquiry-fault.ts", "app/api/private-dining-enquiry/route.ts", ".env.example"]) {
+    assert.doesNotMatch(readFileSync(resolve(file), "utf8"), /formsubmit/i, file);
+  }
+  const example = readFileSync(resolve(".env.example"), "utf8");
+  for (const name of Object.keys(mailgunEnv)) assert.match(example, new RegExp(`^${name}=`, "m"), name);
+  assert.doesNotMatch(example, /NEXT_PUBLIC_(MAILGUN|RESEND)/);
 });
 
 // The daily keepalive (Vercel Cron) that stops the Free-plan Supabase project from pausing.
@@ -823,7 +1011,13 @@ function formHarness(t) {
   const navigation = [];
   // What the customer has typed; a test changes a field by assigning to it before the next submit.
   const values = { ...fixture };
-  class TestFormData { entries() { return Object.entries(values)[Symbol.iterator](); } }
+  // The form reads its fields with new FormData(form). The route runs in this same process and builds the Mailgun
+  // request with new FormData() and no form, which gets Node's real FormData.
+  const NodeFormData = globalThis.FormData;
+  class TestFormData {
+    constructor(form) { if (form === undefined) return new NodeFormData(); }
+    entries() { return Object.entries(values)[Symbol.iterator](); }
+  }
   overrideGlobal(t, "FormData", TestFormData);
   overrideGlobal(t, "sessionStorage", { setItem: (key, value) => storage.set(key, value) });
   const hook = (create) => { const index = cursor++; if (!(index in states)) states[index] = create(); return states[index]; };
@@ -855,7 +1049,7 @@ function words(node) { return typeof node === "string" ? node : node?.props ? [n
 for (const primaryFails of [false, true]) {
   test(`form redirects and hands conversion to thank-you after ${primaryFails ? "fallback" : "primary"} acceptance`, async (t) => {
     const harness = formHarness(t);
-    const routeFetch = providers(t, ...(primaryFails ? [json({ success: "false" }), json({ id: "id" })] : [json({ success: "true" })]));
+    const routeFetch = providers(t, ...(primaryFails ? [mailgunRejected(), resendAccepted()] : [mailgunAccepted()]));
     const sent = [];
     t.mock.method(globalThis, "fetch", async (url, options) => {
       if (url !== "/api/private-dining-enquiry") return routeFetch(url, options);
