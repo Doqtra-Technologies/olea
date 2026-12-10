@@ -19,7 +19,8 @@ export default async function PrivateDiningThankYouPage() {
           src="/images/private-dining-1.webp"
           alt="Long tables laid for a private event at Olea Social, with a screen set up at the far end"
           fill
-          priority
+          loading="eager"
+          fetchPriority="high"
           sizes="100vw"
           className="object-cover"
         />
