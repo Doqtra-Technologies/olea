@@ -717,7 +717,9 @@ function formHarness(t) {
   let cursor = 0;
   const storage = new Map();
   const navigation = [];
-  class TestFormData { entries() { return Object.entries(fixture)[Symbol.iterator](); } }
+  // What the customer has typed; a test changes a field by assigning to it before the next submit.
+  const values = { ...fixture };
+  class TestFormData { entries() { return Object.entries(values)[Symbol.iterator](); } }
   overrideGlobal(t, "FormData", TestFormData);
   overrideGlobal(t, "sessionStorage", { setItem: (key, value) => storage.set(key, value) });
   const hook = (create) => { const index = cursor++; if (!(index in states)) states[index] = create(); return states[index]; };
@@ -734,7 +736,7 @@ function formHarness(t) {
     "@/components/private-dining-thank-you": storageKeys,
   });
   return {
-    storage, navigation,
+    storage, navigation, values,
     render() { cursor = 0; return PrivateDiningEnquiryForm({ phone: "+44 20 3149 1016" }); },
     // A new page visit: fresh component state.
     remount() { states = []; },
@@ -801,6 +803,33 @@ test("after a lost connection the retry reuses the submission ID; a new visit ge
   assert.match(sent[0].submissionId, uuidV4);
   assert.equal(sent[1].submissionId, sent[0].submissionId);
   assert.notEqual(sent[2].submissionId, sent[0].submissionId);
+});
+
+test("after an error, changing any field gives a new submission ID; retrying identical values keeps it", async (t) => {
+  const harness = formHarness(t);
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    sent.push(JSON.parse(options.body));
+    return json({ code: "ENQUIRY_NOT_SAVED", error: "We couldn't save your enquiry. Please call us." }, 503);
+  });
+  const submit = () => harness.render().props.onSubmit({ preventDefault() {}, currentTarget: {} });
+  await submit();
+  await submit();
+  assert.match(sent[0].submissionId, uuidV4);
+  assert.equal(sent[1].submissionId, sent[0].submissionId);
+  const seen = new Set([sent[0].submissionId]);
+  for (const name of Object.keys(fixture)) {
+    harness.values[name] = `${harness.values[name]}1`;
+    await submit();
+    const edited = sent.at(-1);
+    assert.equal(edited[name], harness.values[name]);
+    assert.match(edited.submissionId, uuidV4);
+    assert.ok(!seen.has(edited.submissionId), `changing ${name} after an error must give a new submission ID`);
+    seen.add(edited.submissionId);
+    await submit();
+    assert.equal(sent.at(-1).submissionId, edited.submissionId, `retrying unchanged after editing ${name} keeps its ID`);
+  }
+  assert.equal(sent.length, 2 + 2 * Object.keys(fixture).length);
 });
 
 test("thank-you emits conversion once, never on refresh or a direct visit", (t) => {

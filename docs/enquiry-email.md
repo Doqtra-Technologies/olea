@@ -46,8 +46,9 @@ if the form is activated later after Resend already accepted a fallback.
 Provider acceptance is not confirmed inbox delivery. The thank-you redirect and
 one-time conversion event follow a successful save, whatever the email result. A
 failed save (`503 ENQUIRY_NOT_SAVED`) or a lost connection retains the customer's form
-values and shows the restaurant telephone link; a retry reuses the same submission ID,
-so it cannot store or send the enquiry twice. Existing honeypot submissions retain
+values and shows the restaurant telephone link; a retry with unchanged values reuses
+the same submission ID, so it cannot store or send the enquiry twice, while an edited
+retry is a new enquiry with a new ID. Existing honeypot submissions retain
 their deliberate fake-success behavior without storing or sending.
 
 ## Configuration and activation

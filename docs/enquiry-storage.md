@@ -41,8 +41,11 @@ the customer.
 
 ## Retries and duplicates
 
-- The form creates a `submissionId` (UUID v4) once per form fill and resends the same value when
-  the customer retries after an error. After a successful save the next enquiry gets a new ID.
+- The form creates a `submissionId` (UUID v4) per enquiry. A retry after an error resends the same
+  ID only when every field is unchanged since the last attempt; if the customer changes any field
+  (even back to an earlier value), the next attempt is a new enquiry with a new ID. That way a stored
+  row and its email always hold the values sent with that ID. After a successful save the next
+  enquiry gets a new ID.
   Pages loaded before this change send none; the server then makes one (no deduplication for
   those requests).
 - `submission_id` is unique, so a retry never creates a second row.
@@ -67,9 +70,9 @@ Known edges:
   won't retry.
 - If a request sent the email but could not record it, a retry over 2 minutes later re-claims
   the `pending` row and sends again: a possible duplicate email, never a lost one.
-- A retry carries the form as it is now. If the customer changed a field after an error and the
-  retry is the request that sends, the email shows the edited version while the row keeps the
-  first one.
+- If the customer edits the form after an error and the first attempt had in fact been saved (the
+  connection was lost after the save), the edited enquiry is a second row with its own email. Both
+  are stored; neither email differs from its row.
 
 ## Time budget
 
