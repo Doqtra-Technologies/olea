@@ -2,9 +2,10 @@
 
 Every valid private dining enquiry is saved to Supabase (Postgres) **before** any email is
 attempted. The customer sees the thank-you page only after the enquiry is stored. The team
-email then goes out through the existing providers (see [enquiry-email.md](enquiry-email.md)),
-and its result is recorded on the stored row. There are deliberately **no team alerts** (no
-Slack, SMS, webhook or alert email): a failed or uncertain email is only flagged on the row.
+email then goes out through Mailgun, with Resend as the fallback (see
+[enquiry-email.md](enquiry-email.md)), and its result is recorded on the stored row. There are
+deliberately **no team alerts** (no Slack, SMS, webhook or alert email): a failed or uncertain
+email is only flagged on the row.
 Someone has to look at the "Needs attention" list, using the SQL below, until the staff dashboard
 ([admin-dashboard-proposal.md](admin-dashboard-proposal.md)) exists.
 
@@ -20,20 +21,24 @@ browser form ──POST /api/private-dining-enquiry──▶ route
        insert timed out / lost connection / 5xx → one quick read by submission_id; row found → continue
        duplicate submission  → read the stored row (see "Retries and duplicates")
   5. claim: claim_private_dining_enquiry_send(id) – exactly one request may send each enquiry
-  6. email: FormSubmit first (only if all three FORMSUBMIT_* flags are true), Resend second
+  6. email: Mailgun first (only if MAILGUN_PRIMARY_ENABLED=true and Mailgun is configured), Resend second
   7. record the result: notification_status, notification_provider, notified_at
   8. 200 "Thank you. Your enquiry has been received." – whatever the email result
 ```
 
-| FormSubmit (primary) | Resend (secondary) tried? | Resend result | `notification_status` (provider) |
+| Mailgun (primary) | Resend (secondary) tried? | Resend result | `notification_status` (provider) |
 | --- | --- | --- | --- |
-| accepted | No | – | `sent` (`formsubmit`) |
-| unknown: timeout, 5xx, 408/409, malformed | **No**: the email may have arrived; never re-sent automatically | – | `unconfirmed` (`formsubmit`) |
-| off, unavailable or rejected | Yes | accepted | `sent` (`resend`) |
-| off, unavailable or rejected | Yes | unknown: timeout, 5xx, malformed | `unconfirmed` (`resend`) |
-| off, unavailable or rejected | Yes | rejected (4xx) | `failed` (`resend`) |
-| off, unavailable or rejected | No `RESEND_API_KEY` | unavailable | `failed` (`resend`) |
+| accepted (2xx with an `id`) | No | – | `sent` (`mailgun`) |
+| unknown: timeout, network error, 5xx, 408/409, redirect, no `id` | **No**: the email may have arrived; never re-sent automatically | – | `unconfirmed` (`mailgun`) |
+| off, not configured, or rejected (other 4xx) | Yes | accepted | `sent` (`resend`) |
+| off, not configured, or rejected (other 4xx) | Yes | unknown: timeout, 5xx, malformed | `unconfirmed` (`resend`) |
+| off, not configured, or rejected (other 4xx) | Yes | rejected (4xx) | `failed` (`resend`) |
+| off, not configured, or rejected (other 4xx) | No `RESEND_API_KEY` | unavailable | `failed` (`resend`) |
 | any, but the result can't be recorded | – | – | stays `pending` |
+
+Recording `mailgun` needs the migration `20261210143227_notification_provider_mailgun.sql` (see
+[Database and migrations](#database-and-migrations)). Without it every Mailgun result fails to record
+and the row stays `pending`.
 
 `pending` older than 5 minutes means the result was never recorded (the request crashed, or
 writing the status failed). Treat it like `unconfirmed`: check the booking inbox before contacting
@@ -83,11 +88,11 @@ Known edges:
 | Insert | 4 s |
 | Read after a conflict or a failed insert (at most one per request) | 2 s |
 | Claim | 2 s |
-| FormSubmit, then Resend (existing) | 8 s + 8 s |
+| Mailgun, then Resend | 8 s + 8 s |
 | Record the result | 2.5 s |
 | **Worst case** | **26.5 s** |
 
-The worst case is an insert that times out, a recovery read, a claim, FormSubmit rejecting just
+The worst case is an insert that times out, a recovery read, a claim, Mailgun rejecting just
 under 8 s, Resend timing out and the status update timing out. A normal request takes well under
 a second plus the email call.
 
@@ -111,11 +116,22 @@ refused) and `STAGING_DATABASE_URL` in `.env.local`. The app doesn't read either
 
 ## Database and migrations
 
-Schema: `supabase/migrations/20261209210146_private_dining_enquiries.sql` (table, CHECKs, indexes,
-`updated_at` trigger, claim function, grants). `lib/database.types.ts` mirrors it for TypeScript;
-update both together.
+Schema, in order:
 
-Apply to staging first, then production:
+1. `supabase/migrations/20261209210146_private_dining_enquiries.sql`: table, CHECKs, indexes, `updated_at`
+   trigger, claim function, grants. Already applied; never edit it.
+2. `supabase/migrations/20261210143227_notification_provider_mailgun.sql`: lets
+   `notification_provider` be `mailgun` (as well as `resend`, and `formsubmit`/`postmark` for historic
+   rows). Safe to run twice.
+
+`lib/database.types.ts` mirrors the schema for TypeScript; update both together.
+
+> **Apply `20261210143227_notification_provider_mailgun.sql` to staging and production before setting
+> `MAILGUN_PRIMARY_ENABLED=true` in the matching Vercel environment** (staging before Preview, production
+> before Production). Otherwise recording a Mailgun result fails and rows stay `pending`. The email is
+> still sent, but every enquiry then looks like it needs attention.
+
+Apply each migration to staging first, then production:
 
 1. **SQL Editor**: open the project, paste the whole migration file, Run. Or
 2. **CLI** (v3): `npx supabase db push --remote=<ref>`. Without `--remote`, CLI v3 pushes to a
@@ -125,9 +141,16 @@ Apply to staging first, then production:
 
 Use one method per project. Only the CLI records applied files (in
 `supabase_migrations.schema_migrations`); to move a project that was set up in the SQL Editor
-over to the CLI, run `npx supabase migration repair --status applied 20261209210146` first.
+over to the CLI, run `npx supabase migration repair --status applied <version>` first for each migration
+already applied there (`20261209210146`, and `20261210143227` once applied).
 
 Check after applying, in the SQL Editor or with `npx supabase db query --remote=<ref> --read-only`:
+
+```sql
+-- After 20261210143227: expect 'mailgun', 'resend', 'formsubmit', 'postmark' in the definition
+select pg_get_constraintdef(oid) from pg_constraint
+ where conname = 'private_dining_enquiries_notification_provider_check';
+```
 
 ```sql
 select r.role, string_agg(p.priv, ', ' order by p.priv) as privileges
@@ -177,19 +200,27 @@ failure without contacting the provider or database it replaces:
 
 | Value | Effect |
 | --- | --- |
-| `formsubmit_reject` | FormSubmit "rejects", so Resend is tried |
-| `formsubmit_timeout` | FormSubmit result "unknown", so nothing else is sent |
+| `mailgun_reject` | Mailgun "rejects", so Resend is tried |
+| `mailgun_timeout` | Mailgun result "unknown", so nothing else is sent |
 | `resend_fail` | Resend "rejects" |
 | `db_fail` | the save fails |
 | `mark_fail` | recording the result fails |
 
 Run on staging (synthetic data only: first name `E2E`, email `e2e+<reference>@example.com`,
-message containing `OLEA-E2E-<timestamp>`; never the booking address):
+message containing `OLEA-E2E-<timestamp>`; never the booking address). First apply the Mailgun migration
+to staging and set `MAILGUN_PRIMARY_ENABLED=true`, `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` and
+`MAILGUN_API_BASE` in Vercel Preview. Real Mailgun and Resend keys are needed.
 
-- [ ] Happy path → `sent` (a real Resend key is needed; send only to a developer inbox)
-- [ ] `formsubmit_reject` → Resend → `sent` with provider `resend`
-- [ ] `formsubmit_timeout` → `unconfirmed`, and no second email
-- [ ] both providers fail (`resend_fail` with FormSubmit off) → thank-you page, row `failed`
+> **Open question before the email checks:** the recipient is fixed in code (`booking@oleasocial.co.uk`),
+> and nothing redirects Preview email to a developer inbox. A real send from Preview therefore reaches the
+> booking inbox. Agree how to run the email checks (e.g. a Preview-only recipient setting, or the client's
+> OK for each labelled test) before sending anything. The `mailgun_timeout`, `resend_fail` and `db_fail`
+> checks send no email at all.
+
+- [ ] Happy path via Mailgun → `sent` with provider `mailgun`, and exactly one email arrives
+- [ ] `mailgun_reject` → Resend → `sent` with provider `resend`
+- [ ] `mailgun_timeout` → `unconfirmed` with provider `mailgun`, and no second email
+- [ ] both providers fail (`resend_fail` with `MAILGUN_PRIMARY_ENABLED=false`) → thank-you page, row `failed`
 - [ ] `db_fail` → error message with the phone number, no row, no email
 - [ ] double submit / same `submissionId` twice → one row, one email
 - [ ] honeypot filled and 6th request from one IP (429) → no row
