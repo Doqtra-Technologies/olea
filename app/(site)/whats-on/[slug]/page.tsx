@@ -89,7 +89,7 @@ export default async function WhatsOnItemPage({ params }: PageProps<"/whats-on/[
               )}
               {menu && !item.past && (
                 <Button href={`/menu#${menu.id}`} variant="outline" className="!text-forest-800 !border-forest-800 hover:!bg-forest-800 hover:!text-cream">
-                  View the menu
+                  {item.category === "Menus" ? `Explore our ${menu.label} menu` : "View the menu"}
                 </Button>
               )}
             </div>

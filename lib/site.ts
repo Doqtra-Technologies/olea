@@ -42,18 +42,6 @@ export const home = {
   body: "It's time to discover the modern Eastern Mediterranean. Explore a menu inspired by the coasts of Turkey, Greece, Spain, Italy, Morocco and France, where fresh ingredients meet timeless cooking techniques and a contemporary touch. From the kitchen to the bar, everything at Olea Social is made for sharing.",
   promos: [
     {
-      id: "christmas",
-      eyebrow: "Gather around the table this festive season",
-      title: "Christmas at Olea Social",
-      body: [
-        "Celebrate Christmas in the heart of Covent Garden at Olea Social. From festive dinners with friends and family to office parties and group celebrations, enjoy our specially created festive set menu in a warm and stylish setting.",
-        "For something more intimate, celebrate in our private dining room, perfect for your Christmas gathering.",
-      ],
-      cta: { label: "Book your celebration", href: "/whats-on/festive-season" },
-      image: "/images/christmas-home.png",
-      alt: "Decorated Christmas tree beside a table set with red berries at Olea Social",
-    },
-    {
       id: "set-lunch",
       eyebrow: "Make lunch worth looking forward to",
       title: "Lunch at Olea Social",
@@ -62,8 +50,8 @@ export const home = {
         "Perfect for a quick weekday lunch, a business catch-up or a leisurely afternoon.",
       ],
       cta: { label: "Book your table", href: site.bookingUrl },
-      image: "/images/lunch-at-olea.webp",
-      alt: "Grilled prawns on romesco sauce with hummus, saffron rice and white wine on a marble table",
+      image: "/images/lunch-at-olea-2027.jpg",
+      alt: "Friends sharing lamb shank, grilled kofte, moussaka and couscous with red wine at a marble table",
     },
   ],
 };
@@ -123,6 +111,19 @@ export const whatsOn = {
   intro:
     "Seasonal celebrations, special gatherings and moments worth sharing. Find your next reason to visit Olea Social in the heart of Covent Garden.",
   items: [
+    {
+      slug: "pre-theatre-dining",
+      title: "Before the Curtain Rises at Olea Social",
+      category: "Menus",
+      summary:
+        "Make dining part of your West End experience at Olea Social. Located in the heart of Covent Garden, just moments from London's most iconic theatres, our pre-theatre menu brings together authentic Mediterranean flavours, carefully selected ingredients and a modern culinary touch.",
+      details: [
+        "Whether you're heading to a musical, a play or a special performance, join us for a memorable dining experience in a warm and stylish setting before the curtain rises.",
+      ],
+      image: "/images/pre-theatre-dining.jpg",
+      alt: "Guest cutting into a baked moussaka in tomato sauce, with a glass of red wine on a marble table",
+      menu: "pre-theatre",
+    },
     {
       slug: "festive-season",
       title: "Festive season at Olea Social",
