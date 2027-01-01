@@ -14,7 +14,7 @@ export function PromoCarousel({ promos }: { promos: Promo[] }) {
   const go = (dir: number) => setIndex((i) => (i + dir + promos.length) % promos.length);
 
   useEffect(() => {
-    if (paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (promos.length < 2 || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const t = setTimeout(() => setIndex((i) => (i + 1) % promos.length), 7000);
     return () => clearTimeout(t);
   }, [index, paused, promos.length]);
@@ -22,7 +22,7 @@ export function PromoCarousel({ promos }: { promos: Promo[] }) {
   return (
     <section
       className="bg-sand pb-16 pt-14 text-ink sm:pb-20 sm:pt-20"
-      aria-roledescription="carousel"
+      aria-roledescription={promos.length > 1 ? "carousel" : undefined}
       aria-label="Promotions"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -64,41 +64,43 @@ export function PromoCarousel({ promos }: { promos: Promo[] }) {
           </div>
         </div>
 
-        <div className="mt-8 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Previous promotion"
-              onClick={() => go(-1)}
-              className="flex h-9 w-9 items-center justify-center border border-ink/40 hover:bg-ink hover:text-sand"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-                <path d="M15 6l-6 6 6 6" />
-              </svg>
-            </button>
-            <div className="flex gap-2">
-              {promos.map((p, i) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-label={`Show ${p.title}`}
-                  aria-current={i === index}
-                  onClick={() => setIndex(i)}
-                  className={`h-0.5 w-8 transition-colors ${i === index ? "bg-ink" : "bg-ink/25"}`}
-                />
-              ))}
+        <div className={`mt-8 flex items-center ${promos.length > 1 ? "justify-between" : "justify-end"}`}>
+          {promos.length > 1 && (
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                aria-label="Previous promotion"
+                onClick={() => go(-1)}
+                className="flex h-9 w-9 items-center justify-center border border-ink/40 hover:bg-ink hover:text-sand"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                  <path d="M15 6l-6 6 6 6" />
+                </svg>
+              </button>
+              <div className="flex gap-2">
+                {promos.map((p, i) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-label={`Show ${p.title}`}
+                    aria-current={i === index}
+                    onClick={() => setIndex(i)}
+                    className={`h-0.5 w-8 transition-colors ${i === index ? "bg-ink" : "bg-ink/25"}`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                aria-label="Next promotion"
+                onClick={() => go(1)}
+                className="flex h-9 w-9 items-center justify-center border border-ink/40 hover:bg-ink hover:text-sand"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+              </button>
             </div>
-            <button
-              type="button"
-              aria-label="Next promotion"
-              onClick={() => go(1)}
-              className="flex h-9 w-9 items-center justify-center border border-ink/40 hover:bg-ink hover:text-sand"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-            </button>
-          </div>
+          )}
           <a
             href={site.bookingUrl}
             target="_blank"
