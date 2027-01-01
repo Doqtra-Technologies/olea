@@ -32,8 +32,7 @@ export function StorySlider({ slides }: { slides: Slide[] }) {
           src={s.src}
           alt={s.alt}
           fill
-          loading={i === 0 ? "eager" : "lazy"}
-          fetchPriority={i === 0 ? "high" : "auto"}
+          priority={i === 0}
           sizes="(min-width: 1024px) 50vw, 100vw"
           aria-hidden={i !== index}
           className={`object-cover transition-opacity duration-700 ${i === index ? "opacity-100" : "opacity-0"}`}
